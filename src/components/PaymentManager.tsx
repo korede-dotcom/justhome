@@ -44,9 +44,10 @@ interface PaymentManagerProps {
   order: Order
   onUpdateOrder: (orderId: string, updates: Partial<Order>) => void
   currentUser: User
+  onRefreshOrders?: () => Promise<void>
 }
 
-const PaymentManager = ({ order, onUpdateOrder, currentUser }: PaymentManagerProps) => {
+const PaymentManager = ({ order, onUpdateOrder, currentUser, onRefreshOrders }: PaymentManagerProps) => {
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false)
   const [paymentAmount, setPaymentAmount] = useState("")
   const [paymentMethod, setPaymentMethod] = useState("")
@@ -98,6 +99,13 @@ const PaymentManager = ({ order, onUpdateOrder, currentUser }: PaymentManagerPro
 
     if (amount > maxPayment) {
       toast.error(`Payment amount cannot exceed balance of ₦${maxPayment.toLocaleString()}`)
+      return
+    }
+
+    // Enhanced validation for part payments
+    const minimumPartialPayment = Math.min(1000, maxPayment * 0.1) // Minimum 10% or ₦1000
+    if (amount < minimumPartialPayment && amount < maxPayment) {
+      toast.error(`Minimum partial payment is ₦${minimumPartialPayment.toLocaleString()}`)
       return
     }
 
@@ -160,17 +168,23 @@ const PaymentManager = ({ order, onUpdateOrder, currentUser }: PaymentManagerPro
         toast.info(`Order can now proceed to packaging (${paymentPercentage.toFixed(1)}% paid)`)
       }
 
-      // Auto-refresh by triggering a re-fetch of orders
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('refreshOrders'))
-      }
-
       // Reset form
       setPaymentAmount("")
       setPaymentMethod("")
       setPaymentReference("")
       setPaymentNotes("")
       setPaymentDialogOpen(false)
+
+      // Refresh orders data
+      if (onRefreshOrders) {
+        await onRefreshOrders()
+        console.log('Orders refreshed after payment')
+      } else {
+        // Fallback: dispatch custom event
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('refreshOrders'))
+        }
+      }
     } catch (error: any) {
       console.error("Payment error:", error)
       toast.error(error.message || "Failed to process payment")
@@ -221,9 +235,15 @@ const PaymentManager = ({ order, onUpdateOrder, currentUser }: PaymentManagerPro
 
       toast.success("Payment status updated successfully")
 
-      // Auto-refresh by triggering a re-fetch of orders
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('refreshOrders'))
+      // Refresh orders data
+      if (onRefreshOrders) {
+        await onRefreshOrders()
+        console.log('Orders refreshed after payment status update')
+      } else {
+        // Fallback: dispatch custom event
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('refreshOrders'))
+        }
       }
     } catch (error: any) {
       console.error("Error updating payment status:", error)

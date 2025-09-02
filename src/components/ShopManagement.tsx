@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Switch } from "@/components/ui/switch"
-import { Store, Plus, Edit, Users, MapPin, Calendar, User, Package, Search, X, Check, ShoppingCart, ArrowRight, Filter } from "lucide-react"
+import { Store, Plus, Edit, Users, MapPin, Calendar, User, Package, Search, X, Check, ShoppingCart, ArrowRight, Filter, ChevronLeft, ChevronRight, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import type { Shop, User as UserType } from "@/pages/Dashboard"
 
@@ -53,6 +53,15 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
   const [editingShop, setEditingShop] = useState<Shop | null>(null)
   const [isEditShopOpen, setIsEditShopOpen] = useState(false)
 
+  // Search and pagination states
+  const [searchTerm, setSearchTerm] = useState("")
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
+  const [totalShops, setTotalShops] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
+  const [paginatedShops, setPaginatedShops] = useState<Shop[]>([])
+  const [shopsLoading, setShopsLoading] = useState(false)
+
   // Product assignment states
   const [isAssignProductOpen, setIsAssignProductOpen] = useState(false)
   const [selectedShop, setSelectedShop] = useState<Shop | null>(null)
@@ -62,6 +71,14 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
   const [productSearchTerm, setProductSearchTerm] = useState("")
   const [assignmentQuantities, setAssignmentQuantities] = useState<Record<string, number>>({})
   const [loading, setLoading] = useState(false)
+
+  // Warehouse-based product assignment states
+  const [warehouses, setWarehouses] = useState<any[]>([])
+  const [selectedWarehouse, setSelectedWarehouse] = useState<string>("")
+  const [warehouseProducts, setWarehouseProducts] = useState<Product[]>([])
+  const [loadingWarehouses, setLoadingWarehouses] = useState(false)
+  const [loadingWarehouseProducts, setLoadingWarehouseProducts] = useState(false)
+  const [warehouseSearchTerm, setWarehouseSearchTerm] = useState("")
   const [isCreatingShop, setIsCreatingShop] = useState(false)
 
   const [newShop, setNewShop] = useState({
@@ -74,28 +91,169 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
 
   const availableManagers = users.filter((user) => ["Admin", "Storekeeper"].includes(user.role) && user.isActive)
 
-  // Product assignment functions
-  const fetchAvailableProducts = async () => {
+  // Fetch shops with pagination
+  const fetchPaginatedShops = async () => {
     try {
-      setLoading(true)
-      const res = await fetch(api.shops.products.available, {
+      setShopsLoading(true)
+
+      const url = new URL(api.shops.list)
+      url.searchParams.append('page', currentPage.toString())
+      url.searchParams.append('size', pageSize.toString())
+
+      if (searchTerm.trim()) {
+        url.searchParams.append('search', searchTerm.trim())
+      }
+
+      const response = await fetch(url.toString(), {
+        method: 'GET',
+        headers: getAuthHeaders(),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.status) {
+        throw new Error(data.message || 'Failed to fetch shops')
+      }
+
+      const shopsData = data.data.shops || data.data
+      const pagination = data.data.pagination || {}
+
+      setPaginatedShops(shopsData)
+      setTotalShops(pagination.total || shopsData.length)
+      setTotalPages(pagination.totalPages || Math.ceil((pagination.total || shopsData.length) / pageSize))
+
+    } catch (error: any) {
+      console.error('Error fetching shops:', error)
+      toast.error(error.message || 'Failed to fetch shops')
+
+      // Fallback to props shops if API fails
+      const startIndex = (currentPage - 1) * pageSize
+      const endIndex = startIndex + pageSize
+      const filteredShops = searchTerm
+        ? shops.filter(shop =>
+            shop.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+            shop.location.toLowerCase().includes(searchTerm.toLowerCase())
+          )
+        : shops
+
+      setPaginatedShops(filteredShops.slice(startIndex, endIndex))
+      setTotalShops(filteredShops.length)
+      setTotalPages(Math.ceil(filteredShops.length / pageSize))
+    } finally {
+      setShopsLoading(false)
+    }
+  }
+
+  // Handle page changes
+  const handlePageChange = (page: number) => {
+    setCurrentPage(page)
+  }
+
+  // Handle page size changes
+  const handlePageSizeChange = (size: string) => {
+    setPageSize(parseInt(size))
+    setCurrentPage(1)
+  }
+
+  // Fetch shops when component mounts or pagination/filters change
+  useEffect(() => {
+    fetchPaginatedShops()
+  }, [currentPage, pageSize])
+
+  // Debounced search effect
+  useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      if (currentPage !== 1) {
+        setCurrentPage(1) // Reset to first page when searching
+      } else {
+        fetchPaginatedShops()
+      }
+    }, 500)
+
+    return () => clearTimeout(timeoutId)
+  }, [searchTerm])
+
+  // Initialize with props shops if no API data
+  useEffect(() => {
+    if (shops.length > 0 && paginatedShops.length === 0) {
+      const startIndex = (currentPage - 1) * pageSize
+      const endIndex = startIndex + pageSize
+      setPaginatedShops(shops.slice(startIndex, endIndex))
+      setTotalShops(shops.length)
+      setTotalPages(Math.ceil(shops.length / pageSize))
+    }
+  }, [shops, currentPage, pageSize, paginatedShops.length])
+
+  // Warehouse and product fetching functions
+  const fetchWarehouses = async () => {
+    try {
+      setLoadingWarehouses(true)
+      const res = await fetch(api.warehouses.list, {
         method: "GET",
         headers: getAuthHeaders(),
       })
 
       if (!res.ok) {
-        throw new Error("Failed to fetch available products")
+        throw new Error("Failed to fetch warehouses")
       }
 
       const response = await res.json()
       if (response.status && response.data) {
-        setAvailableProducts(response.data)
+        // Ensure we always set an array
+        const warehouses = Array.isArray(response.data) ? response.data : []
+        setWarehouses(warehouses)
+      } else {
+        setWarehouses([])
       }
     } catch (err: any) {
-      toast.error(err.message || "Failed to fetch available products")
+      toast.error(err.message || "Failed to fetch warehouses")
     } finally {
-      setLoading(false)
+      setLoadingWarehouses(false)
     }
+  }
+
+  const fetchWarehouseProducts = async (warehouseId: string) => {
+    if (!warehouseId) {
+      setWarehouseProducts([])
+      return
+    }
+
+    try {
+      setLoadingWarehouseProducts(true)
+      const res = await fetch(`${api.warehouses.products.byWarehouse(warehouseId)}?all=true`, {
+        method: "GET",
+        headers: getAuthHeaders(),
+      })
+
+      if (!res.ok) {
+        throw new Error("Failed to fetch warehouse products")
+      }
+
+      const response = await res.json()
+      console.log("Warehouse products response:", response)
+
+      if (response.status && response.data) {
+        // Ensure we always set an array
+        const products = Array.isArray(response.data) ? response.data : []
+        console.log("Setting warehouse products:", products)
+        setWarehouseProducts(products)
+      } else {
+        console.log("No data in response, setting empty array")
+        setWarehouseProducts([])
+      }
+    } catch (err: any) {
+      console.error("Error fetching warehouse products:", err)
+      toast.error(err.message || "Failed to fetch warehouse products")
+      setWarehouseProducts([]) // Ensure we set an empty array on error
+    } finally {
+      setLoadingWarehouseProducts(false)
+    }
+  }
+
+  // Legacy function for backward compatibility
+  const fetchAvailableProducts = async () => {
+    // This will be replaced by warehouse-based fetching
+    await fetchWarehouses()
   }
 
   const fetchShopProducts = async (shopId: string) => {
@@ -133,10 +291,13 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
     setSelectedProducts([])
     setAssignmentQuantities({})
     setProductSearchTerm("")
+    setSelectedWarehouse("")
+    setWarehouseProducts([])
+    setWarehouseSearchTerm("")
 
-    // Fetch both available products and current shop products
+    // Fetch warehouses and current shop products
     await Promise.all([
-      fetchAvailableProducts(),
+      fetchWarehouses(),
       fetchShopProducts(shop.id)
     ])
   }
@@ -150,6 +311,11 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
 
     if (!selectedShop || selectedProducts.length === 0) {
       toast.error("Please select products to assign")
+      return
+    }
+
+    if (!selectedWarehouse) {
+      toast.error("Please select a warehouse")
       return
     }
 
@@ -169,6 +335,7 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
       const assignmentData = selectedProducts.map(productId => ({
         productId,
         shopId: selectedShop.id,
+        warehouseId: selectedWarehouse,
         quantity: assignmentQuantities[productId]
       }))
 
@@ -253,8 +420,8 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
     }))
   }
 
-  // Filter available products based on search term
-  const filteredAvailableProducts = availableProducts.filter(product =>
+  // Filter warehouse products based on search term
+  const filteredAvailableProducts = (warehouseProducts || []).filter(product =>
     product.name.toLowerCase().includes(productSearchTerm.toLowerCase()) ||
     product.category?.toLowerCase().includes(productSearchTerm.toLowerCase())
   )
@@ -531,7 +698,36 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
       {/* Shops Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Shops ({shops.length})</CardTitle>
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div>
+              <CardTitle>Shops ({totalShops})</CardTitle>
+              <p className="text-sm text-gray-600 mt-1">
+                Showing {paginatedShops.length} of {totalShops} shops
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                <Input
+                  placeholder="Search shops..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="pl-10 w-64"
+                />
+              </div>
+              <Select value={pageSize.toString()} onValueChange={handlePageSizeChange}>
+                <SelectTrigger className="w-[120px]">
+                  <SelectValue placeholder="Page size" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="5">5 per page</SelectItem>
+                  <SelectItem value="10">10 per page</SelectItem>
+                  <SelectItem value="20">20 per page</SelectItem>
+                  <SelectItem value="50">50 per page</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
         </CardHeader>
         <CardContent>
           <div className="border rounded-lg overflow-hidden">
@@ -547,7 +743,24 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {shops.map((shop) => {
+                {shopsLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-center py-8">
+                      <div className="flex items-center justify-center">
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        Loading shops...
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ) : paginatedShops.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-center py-8">
+                      <Store className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+                      <p className="text-gray-500">No shops found matching your criteria</p>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  paginatedShops.map((shop) => {
                   const stats = getShopStats(shop.id)
                   const manager = shop.managerId ? users.find((u) => u.id === shop.managerId) : null
 
@@ -599,7 +812,7 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
                         <div className="text-sm">
                           <div className="flex items-center gap-1">
                             <Calendar className="h-3 w-3" />
-                            {shop.createdAt.toLocaleDateString()}
+                            {shop.createdAt ? new Date(shop.createdAt).toLocaleDateString() : "N/A"}
                           </div>
                           <div className="text-gray-500">by {shop.createdBy}</div>
                         </div>
@@ -624,10 +837,70 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
                       </TableCell>
                     </TableRow>
                   )
-                })}
+                  })
+                )}
               </TableBody>
             </Table>
           </div>
+
+          {/* Pagination Controls */}
+          {totalShops > 0 && !shopsLoading && (
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mt-6">
+              <div className="text-sm text-gray-600">
+                Showing {((currentPage - 1) * pageSize) + 1} to {Math.min(currentPage * pageSize, totalShops)} of {totalShops} shops
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handlePageChange(currentPage - 1)}
+                  disabled={currentPage === 1 || shopsLoading}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  Previous
+                </Button>
+
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                    let pageNum
+                    if (totalPages <= 5) {
+                      pageNum = i + 1
+                    } else if (currentPage <= 3) {
+                      pageNum = i + 1
+                    } else if (currentPage >= totalPages - 2) {
+                      pageNum = totalPages - 4 + i
+                    } else {
+                      pageNum = currentPage - 2 + i
+                    }
+
+                    return (
+                      <Button
+                        key={pageNum}
+                        variant={currentPage === pageNum ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => handlePageChange(pageNum)}
+                        disabled={shopsLoading}
+                        className="w-8 h-8 p-0"
+                      >
+                        {pageNum}
+                      </Button>
+                    )
+                  })}
+                </div>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handlePageChange(currentPage + 1)}
+                  disabled={currentPage === totalPages || shopsLoading}
+                >
+                  Next
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -735,6 +1008,57 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
                 </div>
               </div>
 
+              {/* Warehouse Selector */}
+              <div className="space-y-2">
+                <Label htmlFor="warehouse-select">Select Warehouse</Label>
+
+                {/* Warehouse Search */}
+                <div className="relative">
+                  <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+                  <Input
+                    placeholder="Search warehouses..."
+                    value={warehouseSearchTerm}
+                    onChange={(e) => setWarehouseSearchTerm(e.target.value)}
+                    className="pl-10"
+                  />
+                </div>
+
+                <Select
+                  value={selectedWarehouse}
+                  onValueChange={(value) => {
+                    setSelectedWarehouse(value)
+                    fetchWarehouseProducts(value)
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Choose a warehouse..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {loadingWarehouses ? (
+                      <SelectItem value="loading" disabled>Loading warehouses...</SelectItem>
+                    ) : warehouses.filter(warehouse =>
+                        warehouse.name.toLowerCase().includes(warehouseSearchTerm.toLowerCase()) ||
+                        warehouse.location.toLowerCase().includes(warehouseSearchTerm.toLowerCase())
+                      ).length === 0 ? (
+                      <SelectItem value="no-warehouses" disabled>
+                        {warehouseSearchTerm ? "No warehouses found matching search" : "No warehouses available"}
+                      </SelectItem>
+                    ) : (
+                      warehouses
+                        .filter(warehouse =>
+                          warehouse.name.toLowerCase().includes(warehouseSearchTerm.toLowerCase()) ||
+                          warehouse.location.toLowerCase().includes(warehouseSearchTerm.toLowerCase())
+                        )
+                        .map((warehouse) => (
+                          <SelectItem key={warehouse.id} value={warehouse.id}>
+                            {warehouse.name} - {warehouse.location}
+                          </SelectItem>
+                        ))
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
+
               {/* Search */}
               <div className="relative">
                 <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
@@ -743,16 +1067,21 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
                   value={productSearchTerm}
                   onChange={(e) => setProductSearchTerm(e.target.value)}
                   className="pl-10"
+                  disabled={!selectedWarehouse}
                 />
               </div>
 
               {/* Product List */}
               <div className="border rounded-lg max-h-96 overflow-y-auto">
-                {loading ? (
+                {loadingWarehouseProducts ? (
                   <div className="p-8 text-center text-gray-500">Loading products...</div>
+                ) : !selectedWarehouse ? (
+                  <div className="p-8 text-center text-gray-500">
+                    Please select a warehouse to view products
+                  </div>
                 ) : filteredAvailableProducts.length === 0 ? (
                   <div className="p-8 text-center text-gray-500">
-                    {productSearchTerm ? "No products found matching your search" : "No available products"}
+                    {productSearchTerm ? "No products found matching your search" : "No products available in this warehouse"}
                   </div>
                 ) : (
                   <div className="space-y-2 p-4">

@@ -4,9 +4,10 @@ import { useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
+import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Store, Package, Search, TrendingUp, DollarSign, Target } from "lucide-react"
+import { Store, Package, Search, TrendingUp, DollarSign, Target, ChevronLeft, ChevronRight } from "lucide-react"
 import { toast } from "sonner"
 import { api, getAuthHeaders } from "@/lib/api"
 import type { Shop, ShopProduct } from "@/pages/Dashboard"
@@ -21,6 +22,10 @@ const ShopProductsView = ({ shops, currentUser }: ShopProductsViewProps) => {
   const [searchTerm, setSearchTerm] = useState("")
   const [shopProducts, setShopProducts] = useState<ShopProduct[]>([])
   const [loading, setLoading] = useState(false)
+
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
 
   useEffect(() => {
     fetchShopProducts()
@@ -63,6 +68,22 @@ const ShopProductsView = ({ shops, currentUser }: ShopProductsViewProps) => {
       item.product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       item.product.category?.toLowerCase().includes(searchTerm.toLowerCase()),
   )
+
+  // Pagination logic
+  const totalPages = Math.ceil(filteredProducts.length / pageSize)
+  const startIndex = (currentPage - 1) * pageSize
+  const endIndex = startIndex + pageSize
+  const currentProducts = filteredProducts.slice(startIndex, endIndex)
+
+  // Reset to first page when search changes
+  const handleSearchChange = (value: string) => {
+    setSearchTerm(value)
+    setCurrentPage(1)
+  }
+
+  const handlePageChange = (page: number) => {
+    setCurrentPage(Math.max(1, Math.min(page, totalPages)))
+  }
 
   const getShopName = (shopId: string) => {
     return shops.find((s) => s.id === shopId)?.name || "Unknown Shop"
@@ -188,7 +209,7 @@ const ShopProductsView = ({ shops, currentUser }: ShopProductsViewProps) => {
                 <Input
                   placeholder="Search products..."
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onChange={(e) => handleSearchChange(e.target.value)}
                   className="pl-10"
                 />
               </div>
@@ -251,7 +272,7 @@ const ShopProductsView = ({ shops, currentUser }: ShopProductsViewProps) => {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredProducts.map((item) => {
+                  currentProducts.map((item) => {
                     const performanceStatus = getPerformanceStatus(item.actualRevenue, item.expectedRevenue)
                     const performancePercentage =
                       item.expectedRevenue > 0 ? (item.actualRevenue / item.expectedRevenue) * 100 : 0
@@ -281,7 +302,11 @@ const ShopProductsView = ({ shops, currentUser }: ShopProductsViewProps) => {
                           </div>
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline">{item.product.category}</Badge>
+                          <Badge variant="outline">
+                            {typeof item.product.category === 'object'
+                              ? item.product.category?.name || 'Uncategorized'
+                              : item.product.category || 'Uncategorized'}
+                          </Badge>
                         </TableCell>
                         <TableCell className="font-medium text-green-600">
                           ₦{item.product.price.toLocaleString()}
@@ -312,6 +337,80 @@ const ShopProductsView = ({ shops, currentUser }: ShopProductsViewProps) => {
               </TableBody>
             </Table>
           </div>
+
+          {/* Pagination Controls */}
+          {filteredProducts.length > pageSize && (
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mt-4 pt-4 border-t">
+              <div className="flex items-center gap-4">
+                <div className="text-sm text-gray-600">
+                  Showing {((currentPage - 1) * pageSize) + 1} to {Math.min(currentPage * pageSize, filteredProducts.length)} of {filteredProducts.length} products
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-gray-600">Show:</span>
+                  <Select value={pageSize.toString()} onValueChange={(value) => setPageSize(Number(value))}>
+                    <SelectTrigger className="w-20">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="5">5</SelectItem>
+                      <SelectItem value="10">10</SelectItem>
+                      <SelectItem value="20">20</SelectItem>
+                      <SelectItem value="50">50</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handlePageChange(currentPage - 1)}
+                  disabled={currentPage === 1}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  Previous
+                </Button>
+
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                    let pageNum
+                    if (totalPages <= 5) {
+                      pageNum = i + 1
+                    } else if (currentPage <= 3) {
+                      pageNum = i + 1
+                    } else if (currentPage >= totalPages - 2) {
+                      pageNum = totalPages - 4 + i
+                    } else {
+                      pageNum = currentPage - 2 + i
+                    }
+
+                    return (
+                      <Button
+                        key={pageNum}
+                        variant={currentPage === pageNum ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => handlePageChange(pageNum)}
+                        className="w-8 h-8 p-0"
+                      >
+                        {pageNum}
+                      </Button>
+                    )
+                  })}
+                </div>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handlePageChange(currentPage + 1)}
+                  disabled={currentPage === totalPages}
+                >
+                  Next
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

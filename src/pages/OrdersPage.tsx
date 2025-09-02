@@ -7,10 +7,12 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Search, Download, Eye, Calendar, Package, DollarSign, TrendingUp, Users } from "lucide-react"
+import { Search, Download, Eye, Calendar, Package, DollarSign, TrendingUp, Users, ChevronLeft, ChevronRight, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import Navbar from "@/components/Navbar"
 import { exportToCSV, exportToExcel } from "@/utils/exportUtils"
+import OrderDetailsModal from "@/components/OrderDetailsModal"
+import { api, getAuthHeaders } from "@/lib/api"
 
 interface Order {
   id: string
@@ -38,6 +40,14 @@ const OrdersPage = () => {
   const [searchTerm, setSearchTerm] = useState("")
   const [statusFilter, setStatusFilter] = useState("all")
   const [paymentFilter, setPaymentFilter] = useState("all")
+  const [loading, setLoading] = useState(false)
+
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
+  const [totalOrders, setTotalOrders] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
+
   const [currentUser] = useState(() => {
     const user = localStorage.getItem("currentUser")
     return user ? JSON.parse(user) : null
@@ -46,84 +56,90 @@ const OrdersPage = () => {
     return localStorage.getItem("currentRole") || "Attendee"
   })
 
-  // Mock data - replace with actual API calls
+  // Order details modal state
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
+  const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
+
+  // Fetch orders with pagination
+  const fetchOrders = async () => {
+    try {
+      setLoading(true)
+
+      const url = new URL(api.orders.list)
+      url.searchParams.append('page', currentPage.toString())
+      url.searchParams.append('size', pageSize.toString())
+
+      if (searchTerm.trim()) {
+        url.searchParams.append('search', searchTerm.trim())
+      }
+      if (statusFilter !== 'all') {
+        url.searchParams.append('status', statusFilter)
+      }
+      if (paymentFilter !== 'all') {
+        url.searchParams.append('paymentStatus', paymentFilter)
+      }
+
+      const response = await fetch(url.toString(), {
+        method: 'GET',
+        headers: getAuthHeaders(),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.status) {
+        throw new Error(data.message || 'Failed to fetch orders')
+      }
+
+      const ordersData = data.data.orders || data.data
+      const pagination = data.data.pagination || {}
+
+      setOrders(ordersData)
+      setFilteredOrders(ordersData)
+      setTotalOrders(pagination.total || ordersData.length)
+      setTotalPages(pagination.totalPages || Math.ceil((pagination.total || ordersData.length) / pageSize))
+
+    } catch (error: any) {
+      console.error('Error fetching orders:', error)
+      toast.error(error.message || 'Failed to fetch orders')
+
+      // Fallback to empty state
+      setOrders([])
+      setFilteredOrders([])
+      setTotalOrders(0)
+      setTotalPages(1)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Fetch orders when component mounts or pagination/filters change
   useEffect(() => {
-    const mockOrders: Order[] = [
-      {
-        id: "1",
-        orderNumber: "ORD-2024-001",
-        customerName: "John Doe",
-        customerEmail: "john@example.com",
-        customerPhone: "+1234567890",
-        items: [
-          { name: "Modern Sofa Set", quantity: 1, price: 1200 },
-          { name: "Coffee Table", quantity: 1, price: 300 },
-        ],
-        totalAmount: 1500,
-        status: "confirmed",
-        paymentStatus: "paid",
-        createdAt: "2024-01-15T10:30:00Z",
-        updatedAt: "2024-01-15T11:00:00Z",
-        assignedPackager: "Mike Johnson",
-      },
-      {
-        id: "2",
-        orderNumber: "ORD-2024-002",
-        customerName: "Jane Smith",
-        customerEmail: "jane@example.com",
-        customerPhone: "+1234567891",
-        items: [
-          { name: "Dining Table", quantity: 1, price: 800 },
-          { name: "Dining Chairs", quantity: 4, price: 120 },
-        ],
-        totalAmount: 1280,
-        status: "processing",
-        paymentStatus: "paid",
-        createdAt: "2024-01-16T09:15:00Z",
-        updatedAt: "2024-01-16T14:30:00Z",
-        assignedPackager: "Sarah Wilson",
-      },
-      {
-        id: "3",
-        orderNumber: "ORD-2024-003",
-        customerName: "Bob Johnson",
-        customerEmail: "bob@example.com",
-        customerPhone: "+1234567892",
-        items: [{ name: "Bedroom Set", quantity: 1, price: 2000 }],
-        totalAmount: 2000,
-        status: "pending",
-        paymentStatus: "pending",
-        createdAt: "2024-01-17T16:45:00Z",
-        updatedAt: "2024-01-17T16:45:00Z",
-      },
-    ]
-    setOrders(mockOrders)
-    setFilteredOrders(mockOrders)
-  }, [])
+    fetchOrders()
+  }, [currentPage, pageSize, statusFilter, paymentFilter])
 
-  // Filter orders based on search and filters
+  // Debounced search effect
   useEffect(() => {
-    let filtered = orders
+    const timeoutId = setTimeout(() => {
+      if (currentPage !== 1) {
+        setCurrentPage(1) // Reset to first page when searching
+      } else {
+        fetchOrders()
+      }
+    }, 500)
 
-    if (searchTerm) {
-      filtered = filtered.filter(
-        (order) =>
-          order.orderNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          order.customerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          order.customerEmail.toLowerCase().includes(searchTerm.toLowerCase()),
-      )
-    }
+    return () => clearTimeout(timeoutId)
+  }, [searchTerm])
 
-    if (statusFilter !== "all") {
-      filtered = filtered.filter((order) => order.status === statusFilter)
-    }
+  // Handle page changes
+  const handlePageChange = (page: number) => {
+    setCurrentPage(page)
+  }
 
-    if (paymentFilter !== "all") {
-      filtered = filtered.filter((order) => order.paymentStatus === paymentFilter)
-    }
-
-    setFilteredOrders(filtered)
-  }, [orders, searchTerm, statusFilter, paymentFilter])
+  // Handle page size changes
+  const handlePageSizeChange = (size: string) => {
+    setPageSize(parseInt(size))
+    setCurrentPage(1) // Reset to first page when changing page size
+  }
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -197,7 +213,7 @@ const OrdersPage = () => {
   }
 
   const stats = {
-    total: orders.length,
+    total: totalOrders,
     pending: orders.filter((o) => o.status === "pending").length,
     confirmed: orders.filter((o) => o.status === "confirmed").length,
     processing: orders.filter((o) => o.status === "processing").length,
@@ -296,7 +312,7 @@ const OrdersPage = () => {
               <div>
                 <CardTitle>All Orders</CardTitle>
                 <CardDescription>
-                  View and manage customer orders ({filteredOrders.length} of {orders.length})
+                  View and manage customer orders ({filteredOrders.length} of {totalOrders})
                 </CardDescription>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -349,6 +365,17 @@ const OrdersPage = () => {
                   <SelectItem value="refunded">Refunded</SelectItem>
                 </SelectContent>
               </Select>
+              <Select value={pageSize.toString()} onValueChange={handlePageSizeChange}>
+                <SelectTrigger className="w-full sm:w-[120px]">
+                  <SelectValue placeholder="Page size" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="5">5 per page</SelectItem>
+                  <SelectItem value="10">10 per page</SelectItem>
+                  <SelectItem value="20">20 per page</SelectItem>
+                  <SelectItem value="50">50 per page</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Orders Table */}
@@ -367,51 +394,138 @@ const OrdersPage = () => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredOrders.map((order) => (
-                    <TableRow key={order.id}>
-                      <TableCell className="font-medium">{order.orderNumber}</TableCell>
-                      <TableCell>
-                        <div>
-                          <p className="font-medium">{order.customerName}</p>
-                          <p className="text-sm text-gray-500 md:hidden">{order.customerEmail}</p>
+                  {loading ? (
+                    <TableRow>
+                      <TableCell colSpan={8} className="text-center py-8">
+                        <div className="flex items-center justify-center">
+                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                          Loading orders...
                         </div>
-                      </TableCell>
-                      <TableCell className="hidden md:table-cell">
-                        <div>
-                          <p className="text-sm">{order.customerEmail}</p>
-                          <p className="text-sm text-gray-500">{order.customerPhone}</p>
-                        </div>
-                      </TableCell>
-                      <TableCell className="font-medium">${order.totalAmount.toLocaleString()}</TableCell>
-                      <TableCell>
-                        <Badge className={getStatusColor(order.status)}>{order.status}</Badge>
-                      </TableCell>
-                      <TableCell className="hidden lg:table-cell">
-                        <Badge className={getPaymentStatusColor(order.paymentStatus)}>{order.paymentStatus}</Badge>
-                      </TableCell>
-                      <TableCell className="hidden xl:table-cell">
-                        {new Date(order.createdAt).toLocaleDateString()}
-                      </TableCell>
-                      <TableCell>
-                        <Button variant="ghost" size="sm">
-                          <Eye className="h-4 w-4" />
-                        </Button>
                       </TableCell>
                     </TableRow>
-                  ))}
+                  ) : filteredOrders.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={8} className="text-center py-8">
+                        <Package className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+                        <p className="text-gray-500">No orders found matching your criteria</p>
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredOrders.map((order) => (
+                      <TableRow key={order.id}>
+                        <TableCell className="font-medium">{order.orderNumber}</TableCell>
+                        <TableCell>
+                          <div>
+                            <p className="font-medium">{order.customerName}</p>
+                            <p className="text-sm text-gray-500 md:hidden">{order.customerEmail}</p>
+                          </div>
+                        </TableCell>
+                        <TableCell className="hidden md:table-cell">
+                          <div>
+                            <p className="text-sm">{order.customerEmail}</p>
+                            <p className="text-sm text-gray-500">{order.customerPhone}</p>
+                          </div>
+                        </TableCell>
+                        <TableCell className="font-medium">${order.totalAmount.toLocaleString()}</TableCell>
+                        <TableCell>
+                          <Badge className={getStatusColor(order.status)}>{order.status}</Badge>
+                        </TableCell>
+                        <TableCell className="hidden lg:table-cell">
+                          <Badge className={getPaymentStatusColor(order.paymentStatus)}>{order.paymentStatus}</Badge>
+                        </TableCell>
+                        <TableCell className="hidden xl:table-cell">
+                          {new Date(order.createdAt).toLocaleDateString()}
+                        </TableCell>
+                        <TableCell>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setSelectedOrder(order)
+                              setIsOrderModalOpen(true)
+                            }}
+                          >
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
                 </TableBody>
               </Table>
             </div>
 
-            {filteredOrders.length === 0 && (
-              <div className="text-center py-8">
-                <Package className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-                <p className="text-gray-500">No orders found matching your criteria</p>
+            {/* Pagination Controls */}
+            {totalOrders > 0 && !loading && (
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mt-6">
+                <div className="text-sm text-gray-600">
+                  Showing {((currentPage - 1) * pageSize) + 1} to {Math.min(currentPage * pageSize, totalOrders)} of {totalOrders} orders
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handlePageChange(currentPage - 1)}
+                    disabled={currentPage === 1 || loading}
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    Previous
+                  </Button>
+
+                  <div className="flex items-center gap-1">
+                    {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                      let pageNum
+                      if (totalPages <= 5) {
+                        pageNum = i + 1
+                      } else if (currentPage <= 3) {
+                        pageNum = i + 1
+                      } else if (currentPage >= totalPages - 2) {
+                        pageNum = totalPages - 4 + i
+                      } else {
+                        pageNum = currentPage - 2 + i
+                      }
+
+                      return (
+                        <Button
+                          key={pageNum}
+                          variant={currentPage === pageNum ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => handlePageChange(pageNum)}
+                          disabled={loading}
+                          className="w-8 h-8 p-0"
+                        >
+                          {pageNum}
+                        </Button>
+                      )
+                    })}
+                  </div>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handlePageChange(currentPage + 1)}
+                    disabled={currentPage === totalPages || loading}
+                  >
+                    Next
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
             )}
           </CardContent>
         </Card>
       </div>
+
+      {/* Order Details Modal */}
+      <OrderDetailsModal
+        order={selectedOrder}
+        isOpen={isOrderModalOpen}
+        onClose={() => {
+          setIsOrderModalOpen(false)
+          setSelectedOrder(null)
+        }}
+      />
     </div>
   )
 }

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { useState, useMemo, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
@@ -44,8 +44,12 @@ import {
   Edit,
   Trash2,
   Copy,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
 } from "lucide-react"
 import { toast } from "sonner"
+import * as XLSX from 'xlsx'
 import OrderWorkflow from "./OrderWorkflow"
 import UserManagement from "./UserManagement"
 import ShopManagement from "./ShopManagement"
@@ -54,7 +58,7 @@ import WarehouseManagement from "./WarehouseManagement"
 import ReportsInterface from "./ReportsInterface"
 import ProductAssignmentManager from "./ProductAssignmentManager"
 import FileUpload from "./FileUpload"
-import type { Order, UserRole, PendingChange, Warehouse as WarehouseType, User } from "@/pages/Dashboard"
+import type { Order, UserRole, PendingChange, Warehouse as WarehouseType, User, DashboardStats } from "@/pages/Dashboard"
 
 interface AdminInterfaceProps {
   orders: Order[]
@@ -65,6 +69,17 @@ interface AdminInterfaceProps {
   onApprovePendingChange: (changeId: string) => void
   onRejectPendingChange: (changeId: string) => void
   onLogActivity: (action: string, details: string) => void
+  dashboardStats?: DashboardStats | null
+  // Orders pagination props
+  ordersLoading?: boolean
+  ordersSearchTerm?: string
+  ordersCurrentPage?: number
+  ordersPageSize?: number
+  ordersTotalPages?: number
+  ordersTotalCount?: number
+  onOrdersSearchChange?: (value: string) => void
+  onOrdersPageChange?: (page: number) => void
+  onOrdersPageSizeChange?: (size: number) => void
 }
 
 interface Category {
@@ -98,18 +113,34 @@ const AdminInterface = ({
   onApprovePendingChange,
   onRejectPendingChange,
   onLogActivity,
+  dashboardStats,
+  // Orders pagination props
+  ordersLoading = false,
+  ordersSearchTerm = "",
+  ordersCurrentPage = 1,
+  ordersPageSize = 20,
+  ordersTotalPages = 1,
+  ordersTotalCount = 0,
+  onOrdersSearchChange,
+  onOrdersPageChange,
+  onOrdersPageSizeChange,
 }: AdminInterfaceProps) => {
   const [searchTerm, setSearchTerm] = useState("")
   const [statusFilter, setStatusFilter] = useState("all")
   const [paymentFilter, setPaymentFilter] = useState("all")
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [viewMode, setViewMode] = useState<"table" | "workflow">("table")
+  
+  // Orders pagination state
+  const [currentOrderPage, setCurrentOrderPage] = useState(1)
+  const [orderPageSize, setOrderPageSize] = useState(10)
 
   // Product management state
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [warehouses, setWarehouses] = useState<WarehouseType[]>([])
   const [productSearchTerm, setProductSearchTerm] = useState("")
+  const [productSearchLocal, setProductSearchLocal] = useState("")
   const [warehouseFilter, setWarehouseFilter] = useState("all")
   const [categoryFilter, setCategoryFilter] = useState("all")
   const [openCreateProduct, setOpenCreateProduct] = useState(false)
@@ -119,6 +150,13 @@ const AdminInterface = ({
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
   const [warehouseSearchTerm, setWarehouseSearchTerm] = useState("")
   const [categorySearchTerm, setCategorySearchTerm] = useState("")
+  // Products pagination state
+  const [currentProductPage, setCurrentProductPage] = useState(1)
+  const [productPageSize, setProductPageSize] = useState(12)
+  const [totalProducts, setTotalProducts] = useState(0)
+  const [totalProductPages, setTotalProductPages] = useState(1)
+  const [loadingProducts, setLoadingProducts] = useState(false)
+  const [isUploadingFile, setIsUploadingFile] = useState(false)
 
   // Product form state
   const [newProduct, setNewProduct] = useState({
@@ -136,6 +174,241 @@ const AdminInterface = ({
     name: "",
     description: "",
   })
+
+  // Export functions
+  const exportShopProductAssignments = () => {
+    try {
+      const assignmentData = products.map(product => ({
+        'Product ID': product.id,
+        'Product Name': product.name,
+        'Description': product.description,
+        'Category': typeof product.category === 'string' ? product.category : 'Uncategorized',
+        'Price': product.price,
+        'Total Stock': product.totalStock,
+        'Available Stock': product.availableStock,
+        'Warehouse': product.warehouse?.name || 'Unknown',
+        'Created Date': new Date(product.createdAt).toLocaleDateString(),
+      }))
+
+      const ws = XLSX.utils.json_to_sheet(assignmentData)
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, ws, 'Shop Product Assignments')
+      XLSX.writeFile(wb, `shop-product-assignments-${new Date().toISOString().split('T')[0]}.xlsx`)
+      toast.success('Shop product assignments exported successfully!')
+    } catch (error) {
+      console.error('Export error:', error)
+      toast.error('Failed to export shop product assignments')
+    }
+  }
+
+  const exportWarehouseProducts = () => {
+    try {
+      const warehouseData = warehouses.map(warehouse => ({
+        'Warehouse ID': warehouse.id,
+        'Warehouse Name': warehouse.name,
+        'Location': warehouse.location,
+        'Total Products': products.filter(p => p.warehouseId === warehouse.id).length,
+        'Total Stock Value': products
+          .filter(p => p.warehouseId === warehouse.id)
+          .reduce((sum, p) => sum + (p.price * p.totalStock), 0),
+        'Available Stock Value': products
+          .filter(p => p.warehouseId === warehouse.id)
+          .reduce((sum, p) => sum + (p.price * p.availableStock), 0),
+      }))
+
+      const productData = products.map(product => ({
+        'Product ID': product.id,
+        'Product Name': product.name,
+        'Description': product.description,
+        'Category': typeof product.category === 'string' ? product.category : 'Uncategorized',
+        'Price': product.price,
+        'Total Stock': product.totalStock,
+        'Available Stock': product.availableStock,
+        'Warehouse ID': product.warehouseId,
+        'Warehouse Name': product.warehouse?.name || 'Unknown',
+        'Created Date': new Date(product.createdAt).toLocaleDateString(),
+      }))
+
+      const wb = XLSX.utils.book_new()
+      const warehouseWs = XLSX.utils.json_to_sheet(warehouseData)
+      const productWs = XLSX.utils.json_to_sheet(productData)
+
+      XLSX.utils.book_append_sheet(wb, warehouseWs, 'Warehouse Summary')
+      XLSX.utils.book_append_sheet(wb, productWs, 'Warehouse Products')
+      XLSX.writeFile(wb, `warehouse-products-${new Date().toISOString().split('T')[0]}.xlsx`)
+      toast.success('Warehouse products exported successfully!')
+    } catch (error) {
+      console.error('Export error:', error)
+      toast.error('Failed to export warehouse products')
+    }
+  }
+
+  const exportAllProductAssignments = () => {
+    try {
+      const allAssignments = products.map(product => ({
+        'Product ID': product.id,
+        'Product Name': product.name,
+        'Description': product.description,
+        'Category': typeof product.category === 'string' ? product.category : 'Uncategorized',
+        'Price': product.price,
+        'Total Stock': product.totalStock,
+        'Available Stock': product.availableStock,
+        'Warehouse': product.warehouse?.name || 'Unknown',
+        'Created Date': new Date(product.createdAt).toLocaleDateString(),
+        'Status': product.availableStock > 0 ? 'Available' : 'Out of Stock',
+      }))
+
+      const ws = XLSX.utils.json_to_sheet(allAssignments)
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, ws, 'All Product Assignments')
+      XLSX.writeFile(wb, `all-product-assignments-${new Date().toISOString().split('T')[0]}.xlsx`)
+      toast.success('All product assignments exported successfully!')
+    } catch (error) {
+      console.error('Export error:', error)
+      toast.error('Failed to export all product assignments')
+    }
+  }
+
+  const exportOrders = () => {
+    try {
+      const orderData = orders.map(order => ({
+        'Order ID': order.id,
+        'Receipt ID': order.receiptId,
+        'Customer Name': order.customerName,
+        'Customer Phone': order.customerPhone || 'N/A',
+        'Total Amount': order.totalAmount,
+        'Paid Amount': order.paidAmount || 0,
+        'Balance Amount': order.balanceAmount || 0,
+        'Payment Status': order.paymentStatus,
+        'Payment Method': order.paymentMethod || 'N/A',
+        'Order Status': order.status,
+        'Attendee': order.attendee?.fullName || 'N/A',
+        'Packager': order.packager?.fullName || 'N/A',
+        'Storekeeper': order.storekeeper?.fullName || 'N/A',
+        'Created Date': new Date(order.createdAt).toLocaleDateString(),
+        'Updated Date': new Date(order.updatedAt).toLocaleDateString(),
+        'Products Count': order.products?.length || 0,
+        'Products': order.products?.map(p => `${p.name} (x${p.quantity})`).join(', ') || 'N/A',
+      }))
+
+      const ws = XLSX.utils.json_to_sheet(orderData)
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, ws, 'Orders')
+      XLSX.writeFile(wb, `orders-export-${new Date().toISOString().split('T')[0]}.xlsx`)
+      toast.success('Orders exported successfully!')
+    } catch (error) {
+      console.error('Export error:', error)
+      toast.error('Failed to export orders')
+    }
+  }
+
+  const printOrder = (order: Order) => {
+    try {
+      const printWindow = window.open('', '_blank')
+      if (!printWindow) {
+        toast.error('Please allow popups to print orders')
+        return
+      }
+
+      const printContent = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <title>Order Receipt - ${order.receiptId}</title>
+          <style>
+            body { font-family: Arial, sans-serif; margin: 20px; }
+            .header { text-align: center; border-bottom: 2px solid #000; padding-bottom: 15px; margin-bottom: 20px; }
+            .logo { margin-bottom: 10px; }
+            .logo img { max-width: 150px; height: auto; }
+            .company-name { font-size: 24px; font-weight: bold; color: #2563eb; margin-bottom: 5px; }
+            .company-tagline { font-size: 14px; color: #666; margin-bottom: 10px; }
+            .order-info { margin-bottom: 20px; }
+            .products { margin-bottom: 20px; }
+            .products table { width: 100%; border-collapse: collapse; }
+            .products th, .products td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+            .products th { background-color: #f2f2f2; }
+            .total { text-align: right; font-weight: bold; font-size: 18px; }
+            .footer { margin-top: 30px; text-align: center; font-size: 12px; color: #666; }
+            .receipt-title { font-size: 20px; font-weight: bold; margin: 10px 0; }
+            .receipt-id { font-size: 16px; color: #666; }
+          </style>
+        </head>
+        <body>
+          <div class="header">
+            <div class="logo">
+              <img src="/logo.png" alt="Company Logo" onerror="this.style.display='none'" />
+            </div>
+            <div class="company-name">JustHome</div>
+            <div class="company-tagline">Quality Furniture & Home Solutions</div>
+            <div class="receipt-title">Order Receipt</div>
+            <div class="receipt-id">Receipt ID: ${order.receiptId}</div>
+          </div>
+
+          <div class="order-info">
+            <p><strong>Customer:</strong> ${order.customerName}</p>
+            <p><strong>Phone:</strong> ${order.customerPhone || 'N/A'}</p>
+            <p><strong>Order Date:</strong> ${new Date(order.createdAt).toLocaleDateString()}</p>
+            <p><strong>Status:</strong> ${order.status}</p>
+            <p><strong>Payment Status:</strong> ${order.paymentStatus}</p>
+            ${order.attendee ? `<p><strong>Attendee:</strong> ${order.attendee.fullName}</p>` : ''}
+            ${order.packager ? `<p><strong>Packager:</strong> ${order.packager.fullName}</p>` : ''}
+          </div>
+
+          <div class="products">
+            <h3>Products</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th>Quantity</th>
+                  <th>Price</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${order.products?.map(product => `
+                  <tr>
+                    <td>${product.name}</td>
+                    <td>${product.quantity}</td>
+                    <td>₦${(product.price || 0).toLocaleString()}</td>
+                    <td>₦${((product.price || 0) * (product.quantity || 1)).toLocaleString()}</td>
+                  </tr>
+                `).join('') || '<tr><td colspan="4">No products</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="total">
+            <p>Total Amount: ₦${order.totalAmount.toLocaleString()}</p>
+            <p>Paid Amount: ₦${(order.paidAmount || 0).toLocaleString()}</p>
+            <p>Balance: ₦${(order.balanceAmount || 0).toLocaleString()}</p>
+          </div>
+
+          <div class="footer">
+            <div style="border-top: 1px solid #ddd; padding-top: 15px; margin-top: 20px;">
+              <p><strong>JustHome - Quality Furniture & Home Solutions</strong></p>
+              <p>📧 info@justhome.com | 📞 +234-XXX-XXX-XXXX</p>
+              <p>🌐 www.justhome.com | 📍 Lagos, Nigeria</p>
+              <p style="margin-top: 10px; font-style: italic;">Thank you for choosing JustHome!</p>
+              <p style="font-size: 10px; color: #999;">Generated on ${new Date().toLocaleString()}</p>
+            </div>
+          </div>
+        </body>
+        </html>
+      `
+
+      printWindow.document.write(printContent)
+      printWindow.document.close()
+      printWindow.focus()
+      printWindow.print()
+      printWindow.close()
+
+      toast.success('Order sent to printer!')
+    } catch (error) {
+      console.error('Print error:', error)
+      toast.error('Failed to print order')
+    }
+  }
 
   // Fetch data functions
   const fetchCategories = async () => {
@@ -161,9 +434,17 @@ const AdminInterface = ({
     }
   }
 
-  const fetchProducts = async () => {
+  const fetchProducts = async (page = 1, size = productPageSize) => {
     try {
-      const res = await fetch(api.products.warehouse.list, {
+      setLoadingProducts(true)
+      const url = new URL(api.products.warehouse.list)
+      url.searchParams.set("page", String(page))
+      url.searchParams.set("size", String(size))
+      if (productSearchTerm.trim()) url.searchParams.set("search", productSearchTerm.trim())
+      if (warehouseFilter !== "all") url.searchParams.set("warehouseId", warehouseFilter)
+      if (categoryFilter !== "all") url.searchParams.set("categoryId", categoryFilter)
+
+      const res = await fetch(url.toString(), {
         method: "GET",
         headers: getAuthHeaders(),
       })
@@ -178,14 +459,27 @@ const AdminInterface = ({
         throw new Error(json.message || "Invalid product data")
       }
 
-      const parsedProducts = json.data.map((product: any) => ({
+      // Support multiple payload shapes: { data: { products: [] }} or { data: { data: [] }} or { data: [] }
+      const container = json.data
+      const incoming = container.products || container.data || container.items || container
+      const arrayData = Array.isArray(incoming) ? incoming : []
+
+      const parsedProducts = arrayData.map((product: any) => ({
         ...product,
-        createdAt: new Date(product.createdAt),
+        createdAt: product.createdAt ? new Date(product.createdAt) : new Date(),
       }))
 
+      const total = container.total ?? container.count ?? parsedProducts.length
+      const pages = container.totalPages ?? Math.max(1, Math.ceil(total / size))
+
       setProducts(parsedProducts)
+      setTotalProducts(total)
+      setTotalProductPages(pages)
+      setCurrentProductPage(page)
     } catch (error: any) {
       toast.error(error.message || "Error loading products")
+    } finally {
+      setLoadingProducts(false)
     }
   }
 
@@ -217,12 +511,28 @@ const AdminInterface = ({
     }
   }
 
-  // Initialize data
-  useState(() => {
+  // Initialize data (run once on mount)
+  useEffect(() => {
     fetchCategories()
-    fetchProducts()
+    fetchProducts(1, productPageSize)
     fetchWarehouses()
-  })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Refetch products when filters/search/size change
+  useEffect(() => {
+    fetchProducts(1, productPageSize)
+  }, [productSearchTerm, warehouseFilter, categoryFilter, productPageSize])
+
+  // Debounce local search input to backend query term
+  useEffect(() => {
+    const handle = setTimeout(() => {
+      if (productSearchTerm !== productSearchLocal) {
+        setProductSearchTerm(productSearchLocal)
+      }
+    }, 400)
+    return () => clearTimeout(handle)
+  }, [productSearchLocal])
 
   // Product management functions
   const handleUploadImage = async (file: File) => {
@@ -347,10 +657,35 @@ const AdminInterface = ({
 
   const handleBulkProductUpload = async (file: File) => {
     try {
+      setIsUploadingFile(true)
+      toast.info(`Uploading ${file.name}...`)
+
+      console.log('Admin upload - File details:', {
+        name: file.name,
+        type: file.type,
+        size: file.size
+      })
+
       const formData = new FormData()
       formData.append("file", file)
 
-      const res = await fetch(api.products.warehouse.bulkUpload, {
+      // Enhanced file type detection
+      const fileExtension = file.name.toLowerCase().split('.').pop()
+      const isExcelFile = file.name.toLowerCase().endsWith('.xlsx') ||
+                         file.name.toLowerCase().endsWith('.xls') ||
+                         file.type.includes('spreadsheet') ||
+                         file.type.includes('excel')
+
+      const endpoint = isExcelFile ? api.products.uploadXlsx : api.products.warehouse.bulkUpload
+
+      console.log('Admin upload details:', {
+        endpoint,
+        isExcelFile,
+        fileType: file.type,
+        fileExtension
+      })
+
+      const res = await fetch(endpoint, {
         method: "POST",
         body: formData,
         headers: {
@@ -358,18 +693,36 @@ const AdminInterface = ({
         },
       })
 
+      console.log('Admin upload response status:', res.status, res.statusText)
+
       if (!res.ok) {
-        throw new Error("Bulk upload failed")
+        const errorText = await res.text()
+        console.error('Admin upload error response:', errorText)
+
+        let errorData
+        try {
+          errorData = JSON.parse(errorText)
+        } catch {
+          errorData = { message: errorText || "Bulk upload failed" }
+        }
+
+        throw new Error(errorData.message || `Upload failed with status ${res.status}`)
       }
 
       const result = await res.json()
-      toast.success(`Successfully uploaded ${result.count || result.data?.length || 0} products`)
+      console.log('Admin upload result:', result)
+
+      const count = result.count || result.data?.length || result.data?.count || 0
+      toast.success(`Successfully uploaded ${count} products`)
 
       // Refresh products list
       fetchProducts()
       setOpenBulkUpload(false)
     } catch (err: any) {
+      console.error('Admin upload error:', err)
       toast.error(err.message || "Failed to upload products")
+    } finally {
+      setIsUploadingFile(false)
     }
   }
 
@@ -387,29 +740,140 @@ const AdminInterface = ({
     setOpenEditProduct(true)
   }
 
+  // Helper function to check if a field has been modified
+  const isFieldModified = (fieldName: string): boolean => {
+    if (!editingProduct) return false
+
+    const currentValue = newProduct[fieldName as keyof typeof newProduct]
+
+    switch (fieldName) {
+      case 'name':
+        return currentValue !== editingProduct.name
+      case 'description':
+        return currentValue !== (editingProduct.description || "")
+      case 'price':
+        return parseFloat(currentValue) !== editingProduct.price
+      case 'categoryId':
+        return currentValue !== (editingProduct.categoryId || "")
+      case 'totalStock':
+        return parseInt(currentValue) !== editingProduct.totalStock
+      case 'warehouseId':
+        return currentValue !== editingProduct.warehouseId
+      case 'image':
+        return (currentValue || "") !== (editingProduct.image || "")
+      default:
+        return false
+    }
+  }
+
+  // Get count of modified fields
+  const getModifiedFieldsCount = (): number => {
+    if (!editingProduct) return 0
+
+    const fields = ['name', 'description', 'price', 'categoryId', 'totalStock', 'warehouseId', 'image']
+    return fields.filter(field => isFieldModified(field)).length
+  }
+
   const handleUpdateProduct = async () => {
     if (!editingProduct) return
 
-    if (!newProduct.name.trim() || !newProduct.price || !newProduct.totalStock || !newProduct.categoryId || !newProduct.warehouseId) {
-      toast.error("Please fill in all required fields")
+    // ✅ Only validate fields that are actually being changed
+    // First, let's determine what fields have changed
+    const currentValues = {
+      name: newProduct.name.trim(),
+      description: newProduct.description.trim(),
+      price: newProduct.price,
+      categoryId: newProduct.categoryId,
+      totalStock: newProduct.totalStock,
+      warehouseId: newProduct.warehouseId,
+      image: newProduct.image || "",
+    }
+
+    const originalValues = {
+      name: editingProduct.name,
+      description: editingProduct.description || "",
+      price: editingProduct.price.toString(),
+      categoryId: editingProduct.categoryId || "",
+      totalStock: editingProduct.totalStock.toString(),
+      warehouseId: editingProduct.warehouseId,
+      image: editingProduct.image || "",
+    }
+
+    // Check which fields have changed
+    const changedFields: string[] = []
+    Object.keys(currentValues).forEach((key) => {
+      const currentValue = currentValues[key as keyof typeof currentValues]
+      const originalValue = originalValues[key as keyof typeof originalValues]
+
+      if (key === 'price' || key === 'totalStock') {
+        if (Number(currentValue) !== Number(originalValue)) {
+          changedFields.push(key)
+        }
+      } else {
+        if (currentValue !== originalValue) {
+          changedFields.push(key)
+        }
+      }
+    })
+
+    // ✅ Validate only the required fields that are being changed
+    const requiredFields = ['name', 'price', 'totalStock', 'categoryId', 'warehouseId']
+    const changedRequiredFields = changedFields.filter(field => requiredFields.includes(field))
+
+    // Check if any changed required fields are empty
+    for (const field of changedRequiredFields) {
+      const value = currentValues[field as keyof typeof currentValues]
+      if (!value || (typeof value === 'string' && !value.trim())) {
+        const fieldNames = {
+          name: 'Product Name',
+          price: 'Price',
+          totalStock: 'Total Stock',
+          categoryId: 'Category',
+          warehouseId: 'Warehouse'
+        }
+        toast.error(`${fieldNames[field as keyof typeof fieldNames]} is required and cannot be empty`)
+        return
+      }
+    }
+
+    // If no fields have changed, show message and return
+    if (changedFields.length === 0) {
+      toast.info("No changes detected. Product remains unchanged.")
       return
     }
 
     try {
-      const productData = {
-        name: newProduct.name.trim(),
-        description: newProduct.description.trim(),
-        price: parseFloat(newProduct.price),
-        categoryId: newProduct.categoryId,
-        totalStock: parseInt(newProduct.totalStock),
-        warehouseId: newProduct.warehouseId,
-        image: newProduct.image || undefined,
+      // ✅ Build the update payload with only changed fields
+      const updatePayload: any = {}
+
+      for (const field of changedFields) {
+        const currentValue = currentValues[field as keyof typeof currentValues]
+
+        // Convert values to appropriate types for the API
+        if (field === 'price') {
+          updatePayload[field] = parseFloat(currentValue)
+        } else if (field === 'totalStock') {
+          updatePayload[field] = parseInt(currentValue)
+        } else if (field === 'image') {
+          updatePayload[field] = currentValue || undefined
+        } else {
+          updatePayload[field] = currentValue
+        }
       }
+
+      // Log what fields are being updated for debugging
+      console.log('Updating product fields:', {
+        productId: editingProduct.id,
+        changedFields,
+        updatePayload,
+        originalValues,
+        currentValues
+      })
 
       const res = await fetch(api.products.update(editingProduct.id), {
         method: "PATCH",
         headers: getAuthHeaders(),
-        body: JSON.stringify(productData),
+        body: JSON.stringify(updatePayload),
       })
 
       if (!res.ok) {
@@ -417,7 +881,9 @@ const AdminInterface = ({
         throw new Error(err.message || "Failed to update product")
       }
 
-      toast.success("Product updated successfully")
+      // Show success message with details of what was updated
+      const updatedFieldNames = changedFields.join(", ")
+      toast.success(`Product updated successfully! Updated fields: ${updatedFieldNames}`)
 
       // Refresh products list
       fetchProducts()
@@ -509,19 +975,24 @@ const AdminInterface = ({
     }
   }
 
-  // Filter products
-  const filteredProducts = products.filter((product) => {
-    const matchesSearch =
-      product.name.toLowerCase().includes(productSearchTerm.toLowerCase()) ||
-      product.category?.toLowerCase().includes(productSearchTerm.toLowerCase())
-    const matchesWarehouse = warehouseFilter === "all" || product.warehouseId === warehouseFilter
-    const matchesCategory = categoryFilter === "all" || product.categoryId === categoryFilter
+  // Products displayed come directly from the server for the current page
+  const filteredProducts = products
 
-    return matchesSearch && matchesWarehouse && matchesCategory
-  })
+  // Use server-side pagination for orders if available, otherwise fallback to client-side
+  const isServerSideOrders = !!onOrdersSearchChange
 
-  // Filter orders based on search and filters
+  // Filter orders based on search and filters (client-side fallback)
   const filteredOrders = useMemo(() => {
+    if (isServerSideOrders) {
+      // For server-side pagination, we only filter by status and payment
+      return orders.filter((order) => {
+        const matchesStatus = statusFilter === "all" || order.status === statusFilter
+        const matchesPayment = paymentFilter === "all" || order.paymentStatus === paymentFilter
+        return matchesStatus && matchesPayment
+      })
+    }
+
+    // Client-side filtering (fallback)
     return orders.filter((order) => {
       const matchesSearch =
         order.receiptId.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -533,13 +1004,51 @@ const AdminInterface = ({
 
       return matchesSearch && matchesStatus && matchesPayment
     })
-  }, [searchTerm, statusFilter, paymentFilter, orders])
+  }, [orders, searchTerm, statusFilter, paymentFilter, isServerSideOrders])
+
+  // Orders pagination logic
+  const totalOrderPages = isServerSideOrders ? ordersTotalPages : Math.ceil(filteredOrders.length / orderPageSize)
+  const startOrderIndex = isServerSideOrders ? 0 : (currentOrderPage - 1) * orderPageSize
+  const endOrderIndex = isServerSideOrders ? filteredOrders.length : startOrderIndex + orderPageSize
+  const currentOrders = isServerSideOrders ? filteredOrders : filteredOrders.slice(startOrderIndex, endOrderIndex)
+
+  // Reset to first page when filters change
+  const handleOrderSearchChange = (value: string) => {
+    if (isServerSideOrders && onOrdersSearchChange) {
+      onOrdersSearchChange(value)
+    } else {
+      setSearchTerm(value)
+      setCurrentOrderPage(1)
+    }
+  }
+
+  const handleOrderPageChange = (page: number) => {
+    if (isServerSideOrders && onOrdersPageChange) {
+      onOrdersPageChange(page)
+    } else {
+      setCurrentOrderPage(Math.max(1, Math.min(page, totalOrderPages)))
+    }
+  }
 
   // Calculate summary statistics
   const stats = useMemo(() => {
+    // Use dashboard stats if available, otherwise calculate from orders
+    if (dashboardStats) {
+      return {
+        totalOrders: dashboardStats.totalOrders || 0,
+        totalRevenue: dashboardStats.totalRevenue || 0,
+        totalPaid: dashboardStats.totalCollected || 0,
+        pendingPayments: dashboardStats.partialPayments || 0,
+        completedOrders: dashboardStats.completedOrders || 0,
+        partialPaymentRevenue: dashboardStats.partialPayments || 0,
+        outstandingBalance: dashboardStats.outstandingPayments || 0,
+      }
+    }
+
+    // Fallback to calculating from orders
     const totalOrders = orders.length
-    const totalRevenue = orders.reduce((sum, order) => sum + order.totalAmount, 0)
-    const totalPaid = orders.reduce((sum, order) => sum + (order.paidAmount || order.totalAmount), 0)
+    const totalRevenue = orders.reduce((sum, order) => sum + (order.totalAmount || 0), 0)
+    const totalPaid = orders.reduce((sum, order) => sum + (order.paidAmount || order.totalAmount || 0), 0)
     const pendingPayments = orders.filter(
       (order) => order.paymentStatus === "partial" || order.paymentStatus === "pending",
     ).length
@@ -560,7 +1069,7 @@ const AdminInterface = ({
       partialPaymentRevenue,
       outstandingBalance,
     }
-  }, [orders])
+  }, [orders, dashboardStats])
 
   const getStatusBadge = (status: Order["status"]) => {
     const statusConfig = {
@@ -618,7 +1127,10 @@ const AdminInterface = ({
     )
   }
 
-  const formatCurrency = (amount: number) => {
+  const formatCurrency = (amount: number | undefined | null) => {
+    if (amount === undefined || amount === null || isNaN(amount)) {
+      return "₦0"
+    }
     return `₦${amount.toLocaleString()}`
   }
 
@@ -632,10 +1144,7 @@ const AdminInterface = ({
     })
   }
 
-  const exportOrders = () => {
-    // In a real app, this would generate and download a CSV/Excel file
-    toast.success("Orders exported successfully!")
-  }
+
 
   const handleApproveChange = (changeId: string) => {
     onApprovePendingChange(changeId)
@@ -753,10 +1262,10 @@ const AdminInterface = ({
           <TabsTrigger value="orders" className="text-xs sm:text-sm px-1 sm:px-3 py-2">Orders</TabsTrigger>
           <TabsTrigger value="products" className="text-xs sm:text-sm px-1 sm:px-3 py-2">Products</TabsTrigger>
           <TabsTrigger value="assignments" className="text-xs sm:text-sm px-1 sm:px-3 py-2">Assignments</TabsTrigger>
-          <TabsTrigger value="users" className="text-xs sm:text-sm px-1 sm:px-3 py-2">Users</TabsTrigger>
-          <TabsTrigger value="shops" className="text-xs sm:text-sm px-1 sm:px-3 py-2">Shops</TabsTrigger>
-          <TabsTrigger value="warehouse" className="text-xs sm:text-sm px-1 sm:px-3 py-2">Warehouse</TabsTrigger>
-          <TabsTrigger value="reports" className="text-xs sm:text-sm px-1 sm:px-3 py-2">Reports</TabsTrigger>
+          {/* <TabsTrigger value="users" className="text-xs sm:text-sm px-1 sm:px-3 py-2">Users</TabsTrigger> */}
+          {/* <TabsTrigger value="shops" className="text-xs sm:text-sm px-1 sm:px-3 py-2">Shops</TabsTrigger> */}
+          {/* <TabsTrigger value="warehouse" className="text-xs sm:text-sm px-1 sm:px-3 py-2">Warehouse</TabsTrigger> */}
+          {/* <TabsTrigger value="reports" className="text-xs sm:text-sm px-1 sm:px-3 py-2">Reports</TabsTrigger> */}
           <TabsTrigger value="approvals" className="text-xs sm:text-sm px-1 sm:px-3 py-2 relative">
             <span className="hidden sm:inline">Approvals</span>
             <span className="sm:hidden">Approve</span>
@@ -818,8 +1327,8 @@ const AdminInterface = ({
                     <Search className="absolute left-2 top-2.5 h-3 w-3 sm:h-4 sm:w-4 text-muted-foreground" />
                     <Input
                       placeholder="Search orders, customers..."
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
+                      value={isServerSideOrders ? ordersSearchTerm : searchTerm}
+                      onChange={(e) => handleOrderSearchChange(e.target.value)}
                       className="pl-7 sm:pl-8 text-sm"
                     />
                   </div>
@@ -857,12 +1366,14 @@ const AdminInterface = ({
               {viewMode === "table" ? (
                 /* Orders Table */
                 <div className="rounded-md border">
-                  <Table>
-                    <TableHeader>
+                  <div className="max-h-96 overflow-y-auto">
+                    <Table>
+                      <TableHeader className="sticky top-0 bg-white z-10">
                       <TableRow>
                         <TableHead>Receipt ID</TableHead>
                         <TableHead>Customer</TableHead>
                         <TableHead>Phone</TableHead>
+                        <TableHead>Shop</TableHead>
                         <TableHead>Total Amount</TableHead>
                         <TableHead>Paid Amount</TableHead>
                         <TableHead>Balance</TableHead>
@@ -875,7 +1386,7 @@ const AdminInterface = ({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {filteredOrders.map((order) => (
+                      {currentOrders.map((order) => (
                         <TableRow key={order.id} className="hover:bg-muted/50">
                           <TableCell className="font-medium">
                             <div className="flex items-center gap-2">
@@ -887,6 +1398,12 @@ const AdminInterface = ({
                           </TableCell>
                           <TableCell>{order.customerName}</TableCell>
                           <TableCell>{order.customerPhone || "N/A"}</TableCell>
+                          <TableCell>
+                            <div className="text-sm">
+                              <div className="font-medium">{order.shop?.name || "N/A"}</div>
+                              <div className="text-muted-foreground">{order.shop?.location || ""}</div>
+                            </div>
+                          </TableCell>
                           <TableCell className="font-semibold">{formatCurrency(order.totalAmount)}</TableCell>
                           <TableCell className="text-green-600 font-medium">
                             {formatCurrency(order.paidAmount || order.totalAmount)}
@@ -934,12 +1451,13 @@ const AdminInterface = ({
                             </div>
                           </TableCell>
                           <TableCell>
-                            <Dialog>
-                              <DialogTrigger asChild>
-                                <Button variant="ghost" size="sm">
-                                  <Eye className="h-4 w-4" />
-                                </Button>
-                              </DialogTrigger>
+                            <div className="flex gap-2">
+                              <Dialog>
+                                <DialogTrigger asChild>
+                                  <Button variant="ghost" size="sm">
+                                    <Eye className="h-4 w-4" />
+                                  </Button>
+                                </DialogTrigger>
                               <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
                                 <DialogHeader>
                                   <DialogTitle>Order Details - {order.receiptId}</DialogTitle>
@@ -987,17 +1505,20 @@ const AdminInterface = ({
                                           <div className="flex items-center space-x-3">
                                             {product.image && (
                                               <img
-                                                src={product.image || "/placeholder.svg"}
+                                                src={product.image || "/logo.png"}
                                                 alt={product.name}
                                                 className="w-12 h-12 object-cover rounded"
                                                 onError={(e) => {
-                                                  e.currentTarget.src = "/placeholder.svg?height=48&width=48"
+                                                  e.currentTarget.onerror = null
+                                                  e.currentTarget.src = "/logo.png"
                                                 }}
                                               />
                                             )}
                                             <div>
                                               <p className="font-medium">{product.name}</p>
-                                              <p className="text-sm text-muted-foreground">{product.category}</p>
+                                              <p className="text-sm text-muted-foreground">
+                                                {typeof product.category === 'object' ? product.category?.name : product.category}
+                                              </p>
                                               <p className="text-sm text-muted-foreground">Qty: {product.quantity}</p>
                                             </div>
                                           </div>
@@ -1069,12 +1590,22 @@ const AdminInterface = ({
                                   </div>
                                 </div>
                               </DialogContent>
-                            </Dialog>
+                              </Dialog>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => printOrder(order)}
+                                title="Print Order"
+                              >
+                                <Download className="h-4 w-4" />
+                              </Button>
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
-                  </Table>
+                    </Table>
+                  </div>
                 </div>
               ) : (
                 /* Workflow View */
@@ -1092,6 +1623,113 @@ const AdminInterface = ({
                   <p>Try adjusting your search or filter criteria.</p>
                 </div>
               )}
+
+              {/* Orders Pagination Controls */}
+              {/* Debug: Orders count: {isServerSideOrders ? ordersTotalCount : filteredOrders.length}, Total pages: {totalOrderPages} */}
+              {(isServerSideOrders ? ordersTotalCount > 0 : filteredOrders.length > 0) && (
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mt-4 pt-4 border-t">
+                  {/* Page Size Selector */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-gray-600">Show:</span>
+                    <Select 
+                      value={isServerSideOrders ? ordersPageSize.toString() : orderPageSize.toString()} 
+                      onValueChange={(value) => {
+                        if (isServerSideOrders && onOrdersPageSizeChange) {
+                          onOrdersPageSizeChange(Number(value))
+                        } else {
+                          setOrderPageSize(Number(value))
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="w-20">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="5">5</SelectItem>
+                        <SelectItem value="10">10</SelectItem>
+                        <SelectItem value="20">20</SelectItem>
+                        <SelectItem value="50">50</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <span className="text-sm text-gray-600">per page</span>
+                  </div>
+
+                  {/* Pagination Info */}
+                  <div className="text-sm text-gray-600">
+                    Showing {currentOrders.length} of {isServerSideOrders ? ordersTotalCount : filteredOrders.length} orders 
+                    (Page {isServerSideOrders ? ordersCurrentPage : currentOrderPage} of {totalOrderPages})
+                  </div>
+
+                  {/* Pagination Buttons */}
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleOrderPageChange(1)}
+                      disabled={(isServerSideOrders ? ordersCurrentPage : currentOrderPage) === 1}
+                    >
+                      <ChevronLeft className="h-4 w-4 mr-1" />
+                      First
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleOrderPageChange((isServerSideOrders ? ordersCurrentPage : currentOrderPage) - 1)}
+                      disabled={(isServerSideOrders ? ordersCurrentPage : currentOrderPage) === 1}
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                      Previous
+                    </Button>
+
+                    {/* Page Numbers */}
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: Math.min(5, totalOrderPages) }, (_, i) => {
+                        let pageNum
+                        if (totalOrderPages <= 5) {
+                          pageNum = i + 1
+                        } else if (currentOrderPage <= 3) {
+                          pageNum = i + 1
+                        } else if (currentOrderPage >= totalOrderPages - 2) {
+                          pageNum = totalOrderPages - 4 + i
+                        } else {
+                          pageNum = currentOrderPage - 2 + i
+                        }
+
+                        return (
+                          <Button
+                            key={pageNum}
+                            variant={(isServerSideOrders ? ordersCurrentPage : currentOrderPage) === pageNum ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => handleOrderPageChange(pageNum)}
+                            className="w-8 h-8 p-0"
+                          >
+                            {pageNum}
+                          </Button>
+                        )
+                      })}
+                    </div>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleOrderPageChange((isServerSideOrders ? ordersCurrentPage : currentOrderPage) + 1)}
+                      disabled={(isServerSideOrders ? ordersCurrentPage : currentOrderPage) === totalOrderPages}
+                    >
+                      Next
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleOrderPageChange(totalOrderPages)}
+                      disabled={(isServerSideOrders ? ordersCurrentPage : currentOrderPage) === totalOrderPages}
+                    >
+                      Last
+                      <ChevronRight className="h-4 w-4 ml-1" />
+                    </Button>
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -1103,6 +1741,21 @@ const AdminInterface = ({
               <p className="text-sm md:text-base text-muted-foreground break-words">Manage warehouse products and categories</p>
             </div>
             <div className="flex flex-wrap gap-2">
+              {/* Export Buttons */}
+              <Button onClick={exportShopProductAssignments} variant="outline" size="sm" className="text-xs sm:text-sm">
+                <Download className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2" />
+                <span className="hidden sm:inline">Export </span>Shop Assignments
+              </Button>
+              <Button onClick={exportWarehouseProducts} variant="outline" size="sm" className="text-xs sm:text-sm">
+                <Download className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2" />
+                <span className="hidden sm:inline">Export </span>Warehouse
+              </Button>
+              <Button onClick={exportAllProductAssignments} variant="outline" size="sm" className="text-xs sm:text-sm">
+                <Download className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2" />
+                <span className="hidden sm:inline">Export </span>All Assignments
+              </Button>
+
+              {/* Management Buttons */}
               <Button onClick={() => setOpenCreateCategory(true)} variant="outline" size="sm" className="text-xs sm:text-sm">
                 <Tag className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2" />
                 <span className="hidden sm:inline">Add </span>Category
@@ -1123,7 +1776,9 @@ const AdminInterface = ({
             <Card>
               <CardContent className="p-3 sm:p-4">
                 <div className="text-center">
-                  <div className="text-lg sm:text-xl md:text-2xl font-bold text-blue-600">{products.length}</div>
+                  <div className="text-lg sm:text-xl md:text-2xl font-bold text-blue-600">
+                    {dashboardStats?.totalProducts || products.length}
+                  </div>
                   <div className="text-xs sm:text-sm text-gray-600">Total Products</div>
                 </div>
               </CardContent>
@@ -1131,7 +1786,9 @@ const AdminInterface = ({
             <Card>
               <CardContent className="p-3 sm:p-4">
                 <div className="text-center">
-                  <div className="text-lg sm:text-xl md:text-2xl font-bold text-green-600">{categories.length}</div>
+                  <div className="text-lg sm:text-xl md:text-2xl font-bold text-green-600">
+                    {dashboardStats?.categories || categories.length}
+                  </div>
                   <div className="text-xs sm:text-sm text-gray-600">Categories</div>
                 </div>
               </CardContent>
@@ -1140,7 +1797,7 @@ const AdminInterface = ({
               <CardContent className="p-3 sm:p-4">
                 <div className="text-center">
                   <div className="text-lg sm:text-xl md:text-2xl font-bold text-orange-600">
-                    {products.reduce((sum, p) => sum + p.totalStock, 0)}
+                    {dashboardStats?.totalStock || products.reduce((sum, p) => sum + p.totalStock, 0)}
                   </div>
                   <div className="text-xs sm:text-sm text-gray-600">Total Stock</div>
                 </div>
@@ -1149,7 +1806,9 @@ const AdminInterface = ({
             <Card>
               <CardContent className="p-3 sm:p-4">
                 <div className="text-center">
-                  <div className="text-lg sm:text-xl md:text-2xl font-bold text-purple-600">{warehouses.length}</div>
+                  <div className="text-lg sm:text-xl md:text-2xl font-bold text-purple-600">
+                    {dashboardStats?.warehouses || warehouses.length}
+                  </div>
                   <div className="text-xs sm:text-sm text-gray-600">Warehouses</div>
                 </div>
               </CardContent>
@@ -1160,7 +1819,7 @@ const AdminInterface = ({
           <Card>
             <CardHeader className="pb-3">
               <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
-                <CardTitle className="text-lg sm:text-xl break-words">Products ({filteredProducts.length})</CardTitle>
+                <CardTitle className="text-lg sm:text-xl break-words">Products ({dashboardStats?.totalProducts || totalProducts || filteredProducts.length})</CardTitle>
                 <Button onClick={handleExportProducts} variant="outline" size="sm" className="text-xs sm:text-sm">
                   <Download className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2" />
                   Export
@@ -1174,8 +1833,14 @@ const AdminInterface = ({
                     <Search className="absolute left-2 top-2.5 h-3 w-3 sm:h-4 sm:w-4 text-muted-foreground" />
                     <Input
                       placeholder="Search products..."
-                      value={productSearchTerm}
-                      onChange={(e) => setProductSearchTerm(e.target.value)}
+                      value={productSearchLocal}
+                      onChange={(e) => setProductSearchLocal(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          setProductSearchTerm(productSearchLocal)
+                          fetchProducts(1, productPageSize)
+                        }
+                      }}
                       className="pl-7 sm:pl-8 text-sm"
                     />
                   </div>
@@ -1209,69 +1874,149 @@ const AdminInterface = ({
               </div>
 
               {/* Products Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {filteredProducts.map((product) => (
-                  <Card key={product.id} className="border-2 border-gray-200 overflow-hidden">
-                    <div className="aspect-video relative bg-gray-100">
-                      <img
-                        src={product.image || "/placeholder.svg?height=200&width=300"}
-                        alt={product.name}
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          e.currentTarget.src = "/placeholder.svg?height=200&width=300"
-                        }}
-                      />
-                    </div>
-                    <CardHeader className="pb-3">
-                      <div className="flex justify-between items-start">
-                        <div>
-                          <CardTitle className="text-lg text-gray-800">{product.name}</CardTitle>
-                          <div className="flex gap-2 mt-1">
-                            <Badge variant="outline">
-                              <Tag className="h-3 w-3 mr-1" />
-                              {product.category}
-                            </Badge>
-                            <Badge variant="outline">
-                              <Warehouse className="h-3 w-3 mr-1" />
-                              {product.warehouse?.name || "Unknown"}
-                            </Badge>
+              <div>
+                {loadingProducts && filteredProducts.length === 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {Array.from({ length: productPageSize }).map((_, idx) => (
+                    <Card key={idx} className="border-2 border-gray-200 overflow-hidden animate-pulse">
+                      <div className="aspect-video bg-gray-200" />
+                      <CardHeader className="pb-3">
+                        <div className="h-4 bg-gray-200 rounded w-2/3 mb-2" />
+                        <div className="flex gap-2">
+                          <div className="h-5 bg-gray-200 rounded w-20" />
+                          <div className="h-5 bg-gray-200 rounded w-24" />
+                        </div>
+                      </CardHeader>
+                      <CardContent className="pt-0 space-y-2">
+                        <div className="h-3 bg-gray-200 rounded w-full" />
+                        <div className="flex justify-between items-center">
+                          <div className="h-4 bg-gray-200 rounded w-24" />
+                          <div className="h-4 bg-gray-200 rounded w-20" />
+                        </div>
+                        <div className="w-full bg-gray-200 rounded-full h-2" />
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {filteredProducts.map((product) => (
+                    <Card key={product.id} className="border-2 border-gray-200 overflow-hidden">
+                      <div className="aspect-video relative bg-gray-100">
+                        <img
+                          src={product.image || "/logo.png"}
+                          alt={product.name}
+                          className="w-full h-full object-cover"
+                          onError={(e) => {
+                            e.currentTarget.onerror = null
+                            e.currentTarget.src = "/logo.png"
+                          }}
+                        />
+                      </div>
+                      <CardHeader className="pb-3">
+                        <div className="flex justify-between items-start">
+                          <div>
+                            <CardTitle className="text-lg text-gray-800">{product.name}</CardTitle>
+                            <div className="flex gap-2 mt-1">
+                              <Badge variant="outline">
+                                <Tag className="h-3 w-3 mr-1" />
+                                {product.category}
+                              </Badge>
+                              <Badge variant="outline">
+                                <Warehouse className="h-3 w-3 mr-1" />
+                                {product.warehouse?.name || "Unknown"}
+                              </Badge>
+                            </div>
+                          </div>
+                          <div className="flex gap-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                              onClick={() => handleEditProduct(product)}
+                            >
+                              <Edit className="h-4 w-4" />
+                            </Button>
+                            <Button variant="ghost" size="sm" className="text-red-600 hover:text-red-700 hover:bg-red-50">
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
                           </div>
                         </div>
-                        <div className="flex gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-                            onClick={() => handleEditProduct(product)}
-                          >
-                            <Edit className="h-4 w-4" />
-                          </Button>
-                          <Button variant="ghost" size="sm" className="text-red-600 hover:text-red-700 hover:bg-red-50">
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                      </CardHeader>
+                      <CardContent className="pt-0 space-y-2">
+                        <p className="text-sm text-gray-600">{product.description}</p>
+                        <div className="flex justify-between items-center">
+                          <span className="text-lg font-bold text-green-600">₦{product.price.toLocaleString()}</span>
+                          <div className="text-sm text-gray-500">
+                            Stock: {product.availableStock}/{product.totalStock}
+                          </div>
                         </div>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="pt-0 space-y-2">
-                      <p className="text-sm text-gray-600">{product.description}</p>
-                      <div className="flex justify-between items-center">
-                        <span className="text-lg font-bold text-green-600">₦{product.price.toLocaleString()}</span>
-                        <div className="text-sm text-gray-500">
-                          Stock: {product.availableStock}/{product.totalStock}
+                        <div className="w-full bg-gray-200 rounded-full h-2">
+                          <div
+                            className="bg-green-500 h-2 rounded-full"
+                            style={{ width: `${(product.availableStock / product.totalStock) * 100}%` }}
+                          ></div>
                         </div>
-                      </div>
-                      <div className="w-full bg-gray-200 rounded-full h-2">
-                        <div
-                          className="bg-green-500 h-2 rounded-full"
-                          style={{ width: `${(product.availableStock / product.totalStock) * 100}%` }}
-                        ></div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              )}
               </div>
 
-              {filteredProducts.length === 0 && (
+              {/* Pagination Controls */}
+              {totalProducts > 0 && (
+                <div className="mt-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+                  <div className="text-sm text-muted-foreground">
+                    Showing {(currentProductPage - 1) * productPageSize + 1}
+                    -{Math.min(currentProductPage * productPageSize, totalProducts)} of {totalProducts}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {loadingProducts && (
+                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                        <Loader2 className="h-4 w-4 animate-spin" /> Loading
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-muted-foreground">Rows per page</span>
+                      <Select value={String(productPageSize)} onValueChange={(v) => setProductPageSize(parseInt(v))}>
+                        <SelectTrigger className="w-[90px]">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="6">6</SelectItem>
+                          <SelectItem value="12">12</SelectItem>
+                          <SelectItem value="24">24</SelectItem>
+                          <SelectItem value="48">48</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={currentProductPage === 1 || loadingProducts}
+                        onClick={() => fetchProducts(Math.max(1, currentProductPage - 1), productPageSize)}
+                        className="px-2"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </Button>
+                      <div className="text-sm mx-2">Page {currentProductPage} of {totalProductPages}</div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={currentProductPage >= totalProductPages || loadingProducts}
+                        onClick={() => fetchProducts(Math.min(totalProductPages, currentProductPage + 1), productPageSize)}
+                        className="px-2"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {totalProducts === 0 && (
                 <div className="text-center py-12 text-muted-foreground">
                   <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
                   <h3 className="text-lg font-semibold">No Products Found</h3>
@@ -1556,49 +2301,86 @@ const AdminInterface = ({
       <Dialog open={openEditProduct} onOpenChange={setOpenEditProduct}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Edit Product</DialogTitle>
-            <DialogDescription>Update product information</DialogDescription>
+            <DialogTitle className="flex items-center gap-2">
+              Edit Product
+              {getModifiedFieldsCount() > 0 && (
+                <Badge variant="secondary" className="text-xs">
+                  {getModifiedFieldsCount()} field{getModifiedFieldsCount() !== 1 ? 's' : ''} modified
+                </Badge>
+              )}
+            </DialogTitle>
+            <DialogDescription>
+              Update product information. Modified fields are highlighted with a blue border.
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <Label htmlFor="editProductName">Product Name *</Label>
+                <Label htmlFor="editProductName" className="flex items-center gap-2">
+                  Product Name *
+                  {isFieldModified('name') && (
+                    <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 border-blue-200">
+                      Modified
+                    </Badge>
+                  )}
+                </Label>
                 <Input
                   id="editProductName"
                   value={newProduct.name}
                   onChange={(e) => setNewProduct((prev) => ({ ...prev, name: e.target.value }))}
                   placeholder="e.g., Luxury Sofa Set"
-                  className="mt-1"
+                  className={`mt-1 ${isFieldModified('name') ? 'border-blue-400 ring-1 ring-blue-200' : ''}`}
                 />
               </div>
               <div>
-                <Label htmlFor="editProductPrice">Price (₦) *</Label>
+                <Label htmlFor="editProductPrice" className="flex items-center gap-2">
+                  Price (₦) *
+                  {isFieldModified('price') && (
+                    <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 border-blue-200">
+                      Modified
+                    </Badge>
+                  )}
+                </Label>
                 <Input
                   id="editProductPrice"
                   type="number"
                   value={newProduct.price}
                   onChange={(e) => setNewProduct((prev) => ({ ...prev, price: e.target.value }))}
                   placeholder="e.g., 150000"
-                  className="mt-1"
+                  className={`mt-1 ${isFieldModified('price') ? 'border-blue-400 ring-1 ring-blue-200' : ''}`}
                 />
               </div>
             </div>
             <div>
-              <Label htmlFor="editProductDescription">Description</Label>
+              <Label htmlFor="editProductDescription" className="flex items-center gap-2">
+                Description
+                {isFieldModified('description') && (
+                  <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 border-blue-200">
+                    Modified
+                  </Badge>
+                )}
+              </Label>
               <Textarea
                 id="editProductDescription"
                 value={newProduct.description}
                 onChange={(e) => setNewProduct((prev) => ({ ...prev, description: e.target.value }))}
                 placeholder="Detailed product description"
-                className="mt-1"
+                className={`mt-1 ${isFieldModified('description') ? 'border-blue-400 ring-1 ring-blue-200' : ''}`}
                 rows={3}
               />
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <Label htmlFor="editProductCategory">Category *</Label>
+                <Label htmlFor="editProductCategory" className="flex items-center gap-2">
+                  Category *
+                  {isFieldModified('categoryId') && (
+                    <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 border-blue-200">
+                      Modified
+                    </Badge>
+                  )}
+                </Label>
                 <Select value={newProduct.categoryId} onValueChange={(value) => setNewProduct((prev) => ({ ...prev, categoryId: value }))}>
-                  <SelectTrigger className="mt-1">
+                  <SelectTrigger className={`mt-1 ${isFieldModified('categoryId') ? 'border-blue-400 ring-1 ring-blue-200' : ''}`}>
                     <SelectValue placeholder="Select category" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1611,20 +2393,34 @@ const AdminInterface = ({
                 </Select>
               </div>
               <div>
-                <Label htmlFor="editProductStock">Total Stock *</Label>
+                <Label htmlFor="editProductStock" className="flex items-center gap-2">
+                  Total Stock *
+                  {isFieldModified('totalStock') && (
+                    <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 border-blue-200">
+                      Modified
+                    </Badge>
+                  )}
+                </Label>
                 <Input
                   id="editProductStock"
                   type="number"
                   value={newProduct.totalStock}
                   onChange={(e) => setNewProduct((prev) => ({ ...prev, totalStock: e.target.value }))}
                   placeholder="e.g., 50"
-                  className="mt-1"
+                  className={`mt-1 ${isFieldModified('totalStock') ? 'border-blue-400 ring-1 ring-blue-200' : ''}`}
                 />
               </div>
               <div>
-                <Label htmlFor="editProductWarehouse">Warehouse *</Label>
+                <Label htmlFor="editProductWarehouse" className="flex items-center gap-2">
+                  Warehouse *
+                  {isFieldModified('warehouseId') && (
+                    <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 border-blue-200">
+                      Modified
+                    </Badge>
+                  )}
+                </Label>
                 <Select value={newProduct.warehouseId} onValueChange={(value) => setNewProduct((prev) => ({ ...prev, warehouseId: value }))}>
-                  <SelectTrigger className="mt-1">
+                  <SelectTrigger className={`mt-1 ${isFieldModified('warehouseId') ? 'border-blue-400 ring-1 ring-blue-200' : ''}`}>
                     <SelectValue placeholder="Select warehouse" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1639,13 +2435,20 @@ const AdminInterface = ({
             </div>
             <div className="space-y-4">
               <div>
-                <Label htmlFor="editProductImageUrl">Product Image URL</Label>
+                <Label htmlFor="editProductImageUrl" className="flex items-center gap-2">
+                  Product Image URL
+                  {isFieldModified('image') && (
+                    <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 border-blue-200">
+                      Modified
+                    </Badge>
+                  )}
+                </Label>
                 <Input
                   id="editProductImageUrl"
                   value={newProduct.image}
                   onChange={(e) => setNewProduct((prev) => ({ ...prev, image: e.target.value }))}
                   placeholder="https://example.com/image.jpg"
-                  className="mt-1"
+                  className={`mt-1 ${isFieldModified('image') ? 'border-blue-400 ring-1 ring-blue-200' : ''}`}
                 />
               </div>
 
@@ -1751,7 +2554,7 @@ const AdminInterface = ({
             <DialogDescription>Upload multiple products using CSV or Excel file</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="bg-blue-50 dark:bg-blue-950 p-4 rounded-lg">
+            {/* <div className="bg-blue-50 dark:bg-blue-950 p-4 rounded-lg">
               <h4 className="font-semibold text-blue-800 dark:text-blue-200 mb-2">File Format Requirements:</h4>
               <div className="text-sm text-blue-700 dark:text-blue-300 space-y-1">
                 <p>• CSV or Excel (.xlsx) format</p>
@@ -1770,14 +2573,14 @@ const AdminInterface = ({
                   <Download className="h-4 w-4 mr-2" />
                   Download CSV Template
                 </Button>
-              </div>
+              </div> */}
             </div>
 
             {/* Warehouse IDs Reference */}
             <div className="bg-green-50 dark:bg-green-950 p-4 rounded-lg">
               <div className="flex items-center justify-between mb-3">
                 <h4 className="font-semibold text-green-800 dark:text-green-200">Available Warehouse IDs ({warehouses.length})</h4>
-                <Button
+                {/* <Button
                   variant="outline"
                   size="sm"
                   onClick={() => {
@@ -1788,10 +2591,10 @@ const AdminInterface = ({
                 >
                   <Copy className="h-3 w-3 mr-1" />
                   Copy All
-                </Button>
+                </Button> */}
               </div>
 
-              {warehouses.length > 5 && (
+              {/* {warehouses.length > 5 && (
                 <div className="mb-3">
                   <Input
                     placeholder="Search warehouses..."
@@ -1800,10 +2603,10 @@ const AdminInterface = ({
                     className="text-sm"
                   />
                 </div>
-              )}
+              )} */}
 
               <div className="space-y-1 max-h-40 overflow-y-auto">
-                {warehouses
+                {/* {warehouses
                   .filter(warehouse =>
                     warehouse.name.toLowerCase().includes(warehouseSearchTerm.toLowerCase()) ||
                     warehouse.location.toLowerCase().includes(warehouseSearchTerm.toLowerCase()) ||
@@ -1829,8 +2632,8 @@ const AdminInterface = ({
                         </Button>
                       </div>
                     </div>
-                  ))}
-                {warehouses.filter(warehouse =>
+                  ))} */}
+                {/* {warehouses.filter(warehouse =>
                   warehouse.name.toLowerCase().includes(warehouseSearchTerm.toLowerCase()) ||
                   warehouse.location.toLowerCase().includes(warehouseSearchTerm.toLowerCase()) ||
                   warehouse.id.toLowerCase().includes(warehouseSearchTerm.toLowerCase())
@@ -1838,13 +2641,13 @@ const AdminInterface = ({
                   <div className="text-center py-4 text-gray-500 text-sm">
                     No warehouses found matching "{warehouseSearchTerm}"
                   </div>
-                )}
-              </div>
+                )} */}
+              {/* </div> */}
             </div>
 
             {/* Category IDs Reference */}
             <div className="bg-purple-50 dark:bg-purple-950 p-4 rounded-lg">
-              <div className="flex items-center justify-between mb-3">
+              {/* <div className="flex items-center justify-between mb-3">
                 <h4 className="font-semibold text-purple-800 dark:text-purple-200">Available Category IDs ({categories.length})</h4>
                 <Button
                   variant="outline"
@@ -1908,7 +2711,7 @@ const AdminInterface = ({
                     No categories found matching "{categorySearchTerm}"
                   </div>
                 )}
-              </div>
+              </div> */}
             </div>
 
             <FileUpload

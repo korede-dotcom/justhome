@@ -1,12 +1,13 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
-import { Search, Eye, ShoppingCart, Package } from "lucide-react"
+import { Search, Eye, ShoppingCart, Package, ChevronLeft, ChevronRight, Loader2 } from "lucide-react"
 import type { Product } from "@/pages/Dashboard"
 
 interface ProductViewerProps {
@@ -14,6 +15,13 @@ interface ProductViewerProps {
   onAddToCart?: (product: Product) => void
   showAddToCart?: boolean
   title?: string
+  // Server-side pagination props
+  currentPage?: number
+  totalPages?: number
+  totalProducts?: number
+  onPageChange?: (page: number) => void
+  onPageSizeChange?: (size: number) => void
+  pageSize?: number
 }
 
 const ProductViewer = ({
@@ -21,25 +29,64 @@ const ProductViewer = ({
   onAddToCart,
   showAddToCart = false,
   title = "Product Catalog",
+  // Server-side pagination props
+  currentPage: serverCurrentPage,
+  totalPages: serverTotalPages,
+  totalProducts: serverTotalProducts,
+  onPageChange,
+  onPageSizeChange,
+  pageSize: serverPageSize,
 }: ProductViewerProps) => {
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
+  
+  // Use server-side pagination if provided, otherwise fall back to client-side
+  const isServerSidePagination = !!onPageChange
+  const currentPage = serverCurrentPage || 1
+  const totalPages = serverTotalPages || 1
+  const totalProducts = serverTotalProducts || 0
+  const pageSize = serverPageSize || 12
+
+  // Ensure products is an array
+  const productsArray = Array.isArray(products) ? products : []
 
   // Get unique categories
-  const categories = ["all", ...Array.from(new Set(products.map((p) => p.category || 'Uncategorized')))]
+  const categories = ["all", ...Array.from(new Set(productsArray.map((p) => p.category || 'Uncategorized')))]
 
-  // Filter products
-  const filteredProducts = products.filter((product) => {
-    const categoryName = product.category || 'Uncategorized'
-    const matchesSearch =
-      product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      categoryName.toLowerCase().includes(searchTerm.toLowerCase())
+  // For server-side pagination, we don't filter locally since the server handles it
+  // For client-side pagination, we filter locally
+  const filteredProducts = isServerSidePagination 
+    ? productsArray 
+    : productsArray.filter((product) => {
+        const categoryName = product.category || 'Uncategorized'
+        const matchesSearch =
+          product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          categoryName.toLowerCase().includes(searchTerm.toLowerCase())
 
-    const matchesCategory = selectedCategory === "all" || categoryName === selectedCategory
+        const matchesCategory = selectedCategory === "all" || categoryName === selectedCategory
 
-    return matchesSearch && matchesCategory
-  })
+        return matchesSearch && matchesCategory
+      })
+
+  // Pagination logic
+  const clientTotalPages = Math.ceil(filteredProducts.length / pageSize)
+  const startIndex = (currentPage - 1) * pageSize
+  const endIndex = startIndex + pageSize
+  const currentProducts = isServerSidePagination ? filteredProducts : filteredProducts.slice(startIndex, endIndex)
+
+  // Reset to first page when filters change (only for client-side)
+  useEffect(() => {
+    if (!isServerSidePagination && onPageChange) {
+      onPageChange(1)
+    }
+  }, [searchTerm, selectedCategory, isServerSidePagination])
+
+  const handlePageChange = (page: number) => {
+    if (onPageChange) {
+      onPageChange(Math.max(1, Math.min(page, totalPages)))
+    }
+  }
 
   const handleAddToCart = (product: Product) => {
     if (onAddToCart) {
@@ -86,22 +133,26 @@ const ProductViewer = ({
 
           {/* Results Count */}
           <div className="text-sm text-gray-600">
-            Showing {filteredProducts.length} of {products.length} products
+            {isServerSidePagination 
+              ? `Showing ${currentProducts.length} of ${totalProducts} products (Page ${currentPage} of ${totalPages})`
+              : `Showing ${currentProducts.length} of ${filteredProducts.length} products (Page ${currentPage} of ${clientTotalPages})`
+            }
           </div>
         </CardContent>
       </Card>
 
       {/* Product Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-        {filteredProducts.map((product) => (
+        {currentProducts.map((product) => (
           <Card key={product.id} className="overflow-hidden hover:shadow-lg transition-shadow">
             <div className="aspect-square relative bg-gray-100">
               <img
-                src={product.image || "/placeholder.svg?height=200&width=200"}
+                src={product.image || "/logo.png"}
                 alt={product.name}
                 className="w-full h-full object-cover"
                 onError={(e) => {
-                  e.currentTarget.src = "/placeholder.svg?height=200&width=200"
+                  e.currentTarget.onerror = null
+                  e.currentTarget.src = "/logo.png"
                 }}
               />
               <Dialog>
@@ -122,18 +173,21 @@ const ProductViewer = ({
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="space-y-4">
                       <img
-                        src={product.image || "/placeholder.svg?height=400&width=400"}
+                        src={product.image || "/logo.png"}
                         alt={product.name}
                         className="w-full aspect-square object-cover rounded-lg"
                         onError={(e) => {
-                          e.currentTarget.src = "/placeholder.svg?height=400&width=400"
+                          e.currentTarget.onerror = null
+                          e.currentTarget.src = "/logo.png"
                         }}
                       />
                     </div>
                     <div className="space-y-4">
                       <div>
                         <Badge variant="outline" className="mb-2">
-                          {product.category || 'Uncategorized'}
+                          {typeof product.category === 'object'
+                            ? product.category?.name || 'Uncategorized'
+                            : product.category || 'Uncategorized'}
                         </Badge>
                         <h3 className="text-2xl font-bold">{product.name}</h3>
                       </div>
@@ -169,7 +223,9 @@ const ProductViewer = ({
                       <div className="space-y-2">
                         <h4 className="font-semibold">Product Details:</h4>
                         <p className="text-gray-600">
-                          High-quality {(product.category || 'product').toLowerCase()} designed for modern homes.
+                          High-quality {(typeof product.category === 'object'
+                            ? product.category?.name || 'product'
+                            : product.category || 'product').toLowerCase()} designed for modern homes.
                           Crafted with premium materials and attention to detail.
                         </p>
                       </div>
@@ -198,7 +254,9 @@ const ProductViewer = ({
                 <div className="flex justify-between items-start">
                   <h3 className="font-semibold text-sm line-clamp-2">{product.name}</h3>
                   <Badge variant="outline" className="text-xs ml-2">
-                    {product.category || 'Uncategorized'}
+                    {typeof product.category === 'object'
+                      ? product.category?.name || 'Uncategorized'
+                      : product.category || 'Uncategorized'}
                   </Badge>
                 </div>
                 <div className="text-lg font-bold text-green-600">₦{product.price.toLocaleString()}</div>
@@ -248,6 +306,117 @@ const ProductViewer = ({
             <Package className="h-12 w-12 text-gray-400 mx-auto mb-4" />
             <h3 className="text-lg font-semibold text-gray-600">No Products Found</h3>
             <p className="text-gray-500">Try adjusting your search or filter criteria.</p>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Pagination Controls */}
+      {(isServerSidePagination ? totalPages > 1 : clientTotalPages > 1) && (
+        <Card>
+          <CardContent className="py-4">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+              {/* Page Size Selector */}
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-gray-600">Show:</span>
+                <Select 
+                  value={pageSize.toString()} 
+                  onValueChange={(value) => {
+                    if (onPageSizeChange) {
+                      onPageSizeChange(Number(value))
+                    }
+                  }}
+                >
+                  <SelectTrigger className="w-20">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="6">6</SelectItem>
+                    <SelectItem value="12">12</SelectItem>
+                    <SelectItem value="24">24</SelectItem>
+                    <SelectItem value="48">48</SelectItem>
+                  </SelectContent>
+                </Select>
+                <span className="text-sm text-gray-600">per page</span>
+              </div>
+
+              {/* Pagination Info */}
+              <div className="text-sm text-gray-600">
+                {isServerSidePagination 
+                  ? `Page ${currentPage} of ${totalPages} (${totalProducts} total products)`
+                  : `Page ${currentPage} of ${clientTotalPages} (${filteredProducts.length} total products)`
+                }
+              </div>
+
+              {/* Pagination Buttons */}
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handlePageChange(1)}
+                  disabled={currentPage === 1}
+                >
+                  <ChevronLeft className="h-4 w-4 mr-1" />
+                  First
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handlePageChange(currentPage - 1)}
+                  disabled={currentPage === 1}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  Previous
+                </Button>
+
+                {/* Page Numbers */}
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: Math.min(5, isServerSidePagination ? totalPages : clientTotalPages) }, (_, i) => {
+                    const maxPages = isServerSidePagination ? totalPages : clientTotalPages
+                    let pageNum
+                    if (maxPages <= 5) {
+                      pageNum = i + 1
+                    } else if (currentPage <= 3) {
+                      pageNum = i + 1
+                    } else if (currentPage >= maxPages - 2) {
+                      pageNum = maxPages - 4 + i
+                    } else {
+                      pageNum = currentPage - 2 + i
+                    }
+
+                    return (
+                      <Button
+                        key={pageNum}
+                        variant={currentPage === pageNum ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => handlePageChange(pageNum)}
+                        className="w-8 h-8 p-0"
+                      >
+                        {pageNum}
+                      </Button>
+                    )
+                  })}
+                </div>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handlePageChange(currentPage + 1)}
+                  disabled={currentPage === (isServerSidePagination ? totalPages : clientTotalPages)}
+                >
+                  Next
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handlePageChange(isServerSidePagination ? totalPages : clientTotalPages)}
+                  disabled={currentPage === (isServerSidePagination ? totalPages : clientTotalPages)}
+                >
+                  Last
+                  <ChevronRight className="h-4 w-4 ml-1" />
+                </Button>
+              </div>
+            </div>
           </CardContent>
         </Card>
       )}

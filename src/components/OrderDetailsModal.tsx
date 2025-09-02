@@ -14,7 +14,12 @@ interface OrderDetailsModalProps {
 }
 
 const OrderDetailsModal = ({ order, isOpen, onClose }: OrderDetailsModalProps) => {
-  if (!order) return null
+  console.log('OrderDetailsModal render:', { order: order?.id, isOpen, hasOrder: !!order })
+
+  if (!order) {
+    console.log('OrderDetailsModal: No order provided')
+    return null
+  }
 
   const getStatusColor = (status: Order["status"]) => {
     switch (status) {
@@ -115,7 +120,11 @@ const OrderDetailsModal = ({ order, isOpen, onClose }: OrderDetailsModalProps) =
                     )}
                     <div>
                       <p className="font-medium">{product.name}</p>
-                      <p className="text-sm text-gray-600">{product.category}</p>
+                      <p className="text-sm text-gray-600">
+                        {typeof product.category === 'object'
+                          ? product.category?.name || 'Uncategorized'
+                          : product.category || 'Uncategorized'}
+                      </p>
                       <p className="text-sm text-gray-600">Qty: {product.quantity}</p>
                     </div>
                   </div>
@@ -177,6 +186,14 @@ const OrderDetailsModal = ({ order, isOpen, onClose }: OrderDetailsModalProps) =
                   {order.paymentStatus}
                 </Badge>
               </div>
+              {order.paymentMethod && (
+                <div className="flex justify-between items-center mt-2">
+                  <span className="text-sm text-gray-600">Payment Method</span>
+                  <Badge variant="outline" className="capitalize">
+                    {order.paymentMethod.replace("_", " ")}
+                  </Badge>
+                </div>
+              )}
             </div>
           </div>
 

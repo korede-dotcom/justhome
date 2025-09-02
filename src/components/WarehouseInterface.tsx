@@ -8,12 +8,13 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useEffect, useState } from "react"
-import { Warehouse, Search, Plus, Edit, FolderPlus, Tag, Upload, Download, Send, Building, BarChart3 } from "lucide-react"
+import { Warehouse, Search, Plus, Edit, FolderPlus, Tag, Upload, Download, Send, Building, BarChart3, ChevronLeft, ChevronRight, Loader2, Package } from "lucide-react"
 import { toast } from "sonner"
 import type { Order, PendingChange } from "@/pages/Dashboard"
 import FileUpload from "@/components/FileUpload"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import WarehouseProductsView from "@/components/WarehouseProductsView"
 import { api, getAuthHeaders } from "@/lib/api"
 
 interface WarehouseInterfaceProps {
@@ -92,6 +93,41 @@ const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange }: Warehous
   const [warehouses, setWarehouses] = useState<any[]>([])
   const [assignments, setAssignments] = useState<ProductAssignment[]>([])
   const [searchTerm, setSearchTerm] = useState("")
+  const [currentPage, setCurrentPage] = useState(1)
+  const [productsPerPage] = useState(10)
+  const [loading, setLoading] = useState(true)
+  const [isUploadingFile, setIsUploadingFile] = useState(false)
+
+  // Assignment search and pagination state
+  const [assignmentSearchTerm, setAssignmentSearchTerm] = useState("")
+  const [assignmentCurrentPage, setAssignmentCurrentPage] = useState(1)
+  const [assignmentPageSize, setAssignmentPageSize] = useState(5)
+
+  // Filter assignments based on search term
+  const filteredAssignments = assignments.filter((assignment) => {
+    if (!assignmentSearchTerm) return true
+
+    const product = products.find((p) => p.id === assignment.productId) || assignment.product
+    const shop = shops.find((s) => s.id === assignment.shopId) || assignment.shop
+    const warehouse = warehouses.find((w) => w.id === assignment.warehouseId) || assignment.warehouse
+
+    const searchLower = assignmentSearchTerm.toLowerCase()
+
+    return (
+      product?.name?.toLowerCase().includes(searchLower) ||
+      shop?.name?.toLowerCase().includes(searchLower) ||
+      shop?.location?.toLowerCase().includes(searchLower) ||
+      warehouse?.name?.toLowerCase().includes(searchLower) ||
+      warehouse?.location?.toLowerCase().includes(searchLower)
+    )
+  })
+
+  // Paginate filtered assignments
+  const totalAssignments = filteredAssignments.length
+  const totalAssignmentPages = Math.max(1, Math.ceil(totalAssignments / assignmentPageSize))
+  const startIndex = (assignmentCurrentPage - 1) * assignmentPageSize
+  const endIndex = startIndex + assignmentPageSize
+  const paginatedAssignments = filteredAssignments.slice(startIndex, endIndex)
 
   // Category form state
   const [newCategory, setNewCategory] = useState({ name: "", description: "" })
@@ -152,6 +188,7 @@ const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange }: Warehous
   }
 
   const fetchProducts = async () => {
+    setLoading(true)
     try {
       const res = await fetch(api.products.warehouse.list, {
         method: "GET",
@@ -176,6 +213,8 @@ const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange }: Warehous
       setProducts(parsedProducts)
     } catch (error: any) {
       toast.error(error.message || "Error loading products")
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -457,10 +496,56 @@ const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange }: Warehous
 
   const handleBulkProductUpload = async (file: File) => {
     try {
+      setIsUploadingFile(true)
+      toast.info(`Uploading ${file.name}...`)
+
+      console.log('File details:', {
+        name: file.name,
+        type: file.type,
+        size: file.size,
+        lastModified: file.lastModified
+      })
+
+      // Enhanced file type validation
+      const fileExtension = file.name.toLowerCase().split('.').pop()
+      const allowedTypes = [
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx
+        'application/vnd.ms-excel', // .xls
+        'text/csv', // .csv
+        'application/json' // .json
+      ]
+
+      const allowedExtensions = ['xlsx', 'xls', 'csv', 'json']
+
+      if (!allowedTypes.includes(file.type) && !allowedExtensions.includes(fileExtension || '')) {
+        throw new Error(`Please upload a valid Excel (.xlsx, .xls), CSV, or JSON file. Current file type: ${file.type}, extension: ${fileExtension}`)
+      }
+
+      // Validate file size (max 10MB)
+      const maxSize = 10 * 1024 * 1024 // 10MB
+      if (file.size > maxSize) {
+        throw new Error('File size must be less than 10MB')
+      }
+
       const formData = new FormData()
       formData.append("file", file)
 
-      const res = await fetch(api.products.warehouse.bulkUpload, {
+      // Use the specific XLSX upload endpoint for Excel files
+      const isExcelFile = file.type.includes('spreadsheet') ||
+                         file.type.includes('excel') ||
+                         fileExtension === 'xlsx' ||
+                         fileExtension === 'xls'
+
+      const endpoint = isExcelFile ? api.products.uploadXlsx : api.products.warehouse.bulkUpload
+
+      console.log('Upload details:', {
+        endpoint,
+        isExcelFile,
+        fileType: file.type,
+        fileExtension
+      })
+
+      const res = await fetch(endpoint, {
         method: "POST",
         body: formData,
         headers: {
@@ -468,17 +553,39 @@ const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange }: Warehous
         },
       })
 
+      console.log('Response status:', res.status, res.statusText)
+
       if (!res.ok) {
-        throw new Error("Bulk upload failed")
+        const errorText = await res.text()
+        console.error('Upload error response:', errorText)
+
+        let errorData
+        try {
+          errorData = JSON.parse(errorText)
+        } catch {
+          errorData = { message: errorText || "Upload failed" }
+        }
+
+        throw new Error(errorData.message || `Upload failed with status ${res.status}`)
       }
 
       const result = await res.json()
-      toast.success(`Successfully uploaded ${result.count} products`)
+      console.log('Upload result:', result)
+
+      if (!result.status) {
+        throw new Error(result.message || "Upload failed")
+      }
+
+      const count = result.data?.count || result.count || result.data?.length || 'some'
+      toast.success(`Successfully uploaded ${count} products`)
 
       // Refresh products list
       fetchProducts()
     } catch (err: any) {
+      console.error('Upload error:', err)
       toast.error(err.message || "Failed to upload products")
+    } finally {
+      setIsUploadingFile(false)
     }
   }
 
@@ -514,6 +621,24 @@ const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange }: Warehous
       product.category?.name?.toLowerCase().includes(searchTerm.toLowerCase()),
   )
 
+  const indexOfLastProduct = currentPage * productsPerPage
+  const indexOfFirstProduct = indexOfLastProduct - productsPerPage
+  const currentProducts = filteredProducts.slice(indexOfFirstProduct, indexOfLastProduct)
+
+  const totalPages = Math.ceil(filteredProducts.length / productsPerPage)
+
+  const handleNextPage = () => {
+    if (currentPage < totalPages) {
+      setCurrentPage(currentPage + 1)
+    }
+  }
+
+  const handlePrevPage = () => {
+    if (currentPage > 1) {
+      setCurrentPage(currentPage - 1)
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -528,7 +653,7 @@ const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange }: Warehous
         <TabsList className="grid w-full grid-cols-4">
           <TabsTrigger value="products">Products</TabsTrigger>
           <TabsTrigger value="categories">Categories</TabsTrigger>
-          <TabsTrigger value="assignments">Shop Assignments</TabsTrigger>
+          <TabsTrigger value="assignments">Warehouse Products</TabsTrigger>
           <TabsTrigger value="reports">Reports</TabsTrigger>
         </TabsList>
 
@@ -697,68 +822,91 @@ const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange }: Warehous
             <CardContent className="p-6">
               <FileUpload
                 onFileUpload={handleBulkProductUpload}
-                acceptedTypes=".csv,.xlsx,.json"
+                acceptedTypes=".csv,.xlsx,.xls,.json"
                 label="Upload Products File"
-                description="Upload CSV, Excel, or JSON file with product data"
+                description="Upload Excel (.xlsx, .xls), CSV, or JSON file with product data. Excel files will be processed via the specialized XLSX endpoint."
+                maxSize={10}
               />
             </CardContent>
           </Card>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredProducts.map((product) => (
-              <Card key={product.id} className="border-2 border-gray-200 overflow-hidden">
-                <div className="aspect-video relative bg-gray-100">
-                  <img
-                    src={product.image || "/placeholder.svg?height=200&width=300"}
-                    alt={product.name}
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      e.currentTarget.src = "/placeholder.svg?height=200&width=300"
-                    }}
-                  />
-                </div>
-                <CardHeader className="pb-3">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <CardTitle className="text-lg text-gray-800">{product.name}</CardTitle>
-                      <Badge variant="outline" className="mt-1">
-                        <Tag className="h-3 w-3 mr-1" />
-                        {product.category?.name || "No Category"}
-                      </Badge>
-                    </div>
-                    <div className="flex gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setEditingProduct(product)
-                          setEditProductOpen(true)
-                        }}
-                        className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-                      >
-                        <Edit className="h-4 w-4" />
-                      </Button>
-                    </div>
+              {loading ? (
+              <div className="col-span-full text-center py-8">
+                <Loader2 className="h-8 w-8 animate-spin text-teal-600" />
+                <p className="mt-2 text-gray-600">Loading products...</p>
+              </div>
+            ) : filteredProducts.length === 0 ? (
+              <div className="col-span-full text-center py-8 text-gray-500">No products found.</div>
+            ) : (
+              currentProducts.map((product) => (
+                <Card key={product.id} className="border-2 border-gray-200 overflow-hidden">
+                  <div className="aspect-video relative bg-gray-100">
+                    <img
+                      src={product.image || "/placeholder.svg?height=200&width=300"}
+                      alt={product.name}
+                      className="w-full h-full object-cover"
+                      onError={(e) => {
+                        e.currentTarget.src = "/placeholder.svg?height=200&width=300"
+                      }}
+                    />
                   </div>
-                </CardHeader>
-                <CardContent className="pt-0 space-y-2">
-                  <p className="text-sm text-gray-600">{product.description}</p>
-                  <div className="flex justify-between items-center">
-                    <span className="text-lg font-bold text-green-600">₦{product.price.toLocaleString()}</span>
-                    <div className="text-sm text-gray-500">
-                      Stock: {product.availableStock}/{product.totalStock}
+                  <CardHeader className="pb-3">
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <CardTitle className="text-lg text-gray-800">{product.name}</CardTitle>
+                        <Badge variant="outline" className="mt-1">
+                          <Tag className="h-3 w-3 mr-1" />
+                          {product.category?.name || "No Category"}
+                        </Badge>
+                      </div>
+                      <div className="flex gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setEditingProduct(product)
+                            setEditProductOpen(true)
+                          }}
+                          className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                        >
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                  <div className="w-full bg-gray-200 rounded-full h-2">
-                    <div
-                      className="bg-green-500 h-2 rounded-full"
-                      style={{ width: `${(product.availableStock / product.totalStock) * 100}%` }}
-                    ></div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+                  </CardHeader>
+                  <CardContent className="pt-0 space-y-2">
+                    <p className="text-sm text-gray-600">{product.description}</p>
+                    <div className="flex justify-between items-center">
+                      <span className="text-lg font-bold text-green-600">₦{product.price.toLocaleString()}</span>
+                      <div className="text-sm text-gray-500">
+                        Stock: {product.availableStock}/{product.totalStock}
+                      </div>
+                    </div>
+                    <div className="w-full bg-gray-200 rounded-full h-2">
+                      <div
+                        className="bg-green-500 h-2 rounded-full"
+                        style={{ width: `${(product.availableStock / product.totalStock) * 100}%` }}
+                      ></div>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))
+            )}
           </div>
+          {filteredProducts.length > 0 && (
+            <div className="flex justify-center items-center gap-2 mt-4">
+              <Button variant="outline" onClick={handlePrevPage} disabled={currentPage === 1}>
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <span className="text-sm text-gray-600">
+                Page {currentPage} of {totalPages}
+              </span>
+              <Button variant="outline" onClick={handleNextPage} disabled={currentPage === totalPages}>
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="categories" className="space-y-6">
@@ -832,16 +980,97 @@ const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange }: Warehous
         </TabsContent>
 
         <TabsContent value="assignments" className="space-y-6">
+          {/* Warehouse Products View with Search and Modal */}
+          <WarehouseProductsView
+            warehouses={warehouses}
+            currentUser={currentUser}
+          />
+
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Building className="h-5 w-5" />
-                Product Shop Assignments
+                Current Product Shop Assignments ({totalAssignments})
               </CardTitle>
             </CardHeader>
             <CardContent>
+              {/* Search and Filters */}
+              <div className="mb-6 space-y-4">
+                <div className="flex gap-3">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                    <Input
+                      placeholder="Search assignments by product, shop, or warehouse..."
+                      value={assignmentSearchTerm}
+                      onChange={(e) => {
+                        setAssignmentSearchTerm(e.target.value)
+                        setAssignmentCurrentPage(1) // Reset to first page when searching
+                      }}
+                      className="pl-10"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          if (assignmentSearchTerm) {
+                            toast.info(`Searching assignments for "${assignmentSearchTerm}"`)
+                          }
+                        }
+                      }}
+                    />
+                  </div>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      if (assignmentSearchTerm) {
+                        toast.info(`Searching assignments for "${assignmentSearchTerm}"`)
+                      } else {
+                        toast.info("Enter a search term to filter assignments")
+                      }
+                    }}
+                    className="px-4"
+                  >
+                    <Search className="h-4 w-4 mr-2" />
+                    Search
+                  </Button>
+                  {assignmentSearchTerm && (
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setAssignmentSearchTerm("")
+                        setAssignmentCurrentPage(1)
+                        toast.info("Assignment search cleared")
+                      }}
+                      className="px-4"
+                    >
+                      Clear
+                    </Button>
+                  )}
+                </div>
+
+                {/* Page Size Selector */}
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-gray-600">Show:</span>
+                  <Select
+                    value={assignmentPageSize.toString()}
+                    onValueChange={(value) => {
+                      setAssignmentPageSize(Number(value))
+                      setAssignmentCurrentPage(1)
+                    }}
+                  >
+                    <SelectTrigger className="w-20">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="5">5</SelectItem>
+                      <SelectItem value="10">10</SelectItem>
+                      <SelectItem value="20">20</SelectItem>
+                      <SelectItem value="50">50</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <span className="text-sm text-gray-600">assignments per page</span>
+                </div>
+              </div>
+
               <div className="space-y-4">
-                {assignments.map((assignment) => {
+                {paginatedAssignments.map((assignment) => {
                   const product = products.find((p) => p.id === assignment.productId) || assignment.product
                   const shop = shops.find((s) => s.id === assignment.shopId) || assignment.shop
                   const warehouse = warehouses.find((w) => w.id === assignment.warehouseId) || assignment.warehouse
@@ -891,10 +1120,83 @@ const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange }: Warehous
                   )
                 })}
 
-                {assignments.length === 0 && (
-                  <div className="text-center py-8 text-gray-500">No product assignments yet</div>
+                {filteredAssignments.length === 0 && (
+                  <div className="text-center py-8 text-gray-500">
+                    {assignmentSearchTerm ? (
+                      <div>
+                        <Package className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                        <p className="text-lg font-medium">No assignments found</p>
+                        <p className="text-sm">Try adjusting your search terms</p>
+                      </div>
+                    ) : (
+                      <div>
+                        <Package className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                        <p>No product assignments yet</p>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
+
+              {/* Pagination Controls */}
+              {totalAssignments > 0 && (
+                <div className="mt-6 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
+                  <div className="text-sm text-gray-600">
+                    Showing {startIndex + 1} to {Math.min(endIndex, totalAssignments)} of {totalAssignments} assignments
+                    {assignmentSearchTerm && ` (filtered from ${assignments.length} total)`}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setAssignmentCurrentPage(prev => Math.max(1, prev - 1))}
+                      disabled={assignmentCurrentPage === 1}
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </Button>
+
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: Math.min(5, totalAssignmentPages) }, (_, i) => {
+                        let page
+                        if (totalAssignmentPages <= 5) {
+                          page = i + 1
+                        } else if (assignmentCurrentPage <= 3) {
+                          page = i + 1
+                        } else if (assignmentCurrentPage >= totalAssignmentPages - 2) {
+                          page = totalAssignmentPages - 4 + i
+                        } else {
+                          page = assignmentCurrentPage - 2 + i
+                        }
+
+                        if (page > 0 && page <= totalAssignmentPages) {
+                          return (
+                            <Button
+                              key={page}
+                              variant={assignmentCurrentPage === page ? "default" : "outline"}
+                              size="sm"
+                              onClick={() => setAssignmentCurrentPage(page)}
+                              className="w-8 h-8 p-0"
+                            >
+                              {page}
+                            </Button>
+                          )
+                        }
+                        return null
+                      })}
+                    </div>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setAssignmentCurrentPage(prev => Math.min(totalAssignmentPages, prev + 1))}
+                      disabled={assignmentCurrentPage === totalAssignmentPages}
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
 

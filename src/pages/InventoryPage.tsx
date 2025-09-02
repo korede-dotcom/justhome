@@ -663,9 +663,88 @@ const InventoryPage = () => {
                         <TableCell className="hidden xl:table-cell">{product.supplier}</TableCell>
                         <TableCell>
                           <div className="flex gap-2">
-                            <Button variant="ghost" size="sm">
-                              <Eye className="h-4 w-4" />
-                            </Button>
+                            <Dialog>
+                              <DialogTrigger asChild>
+                                <Button variant="ghost" size="sm">
+                                  <Eye className="h-4 w-4" />
+                                </Button>
+                              </DialogTrigger>
+                              <DialogContent className="max-w-2xl">
+                                <DialogHeader>
+                                  <DialogTitle>Product Details - {product.name}</DialogTitle>
+                                  <DialogDescription>
+                                    Complete product information and inventory details.
+                                  </DialogDescription>
+                                </DialogHeader>
+                                <div className="grid gap-4 py-4 max-h-96 overflow-y-auto">
+                                  <div className="grid grid-cols-2 gap-4">
+                                    <div className="space-y-2">
+                                      <Label>Product Name</Label>
+                                      <div className="p-2 bg-gray-50 rounded">{product.name}</div>
+                                    </div>
+                                    <div className="space-y-2">
+                                      <Label>SKU</Label>
+                                      <div className="p-2 bg-gray-50 rounded">{product.sku}</div>
+                                    </div>
+                                    <div className="space-y-2">
+                                      <Label>Category</Label>
+                                      <div className="p-2 bg-gray-50 rounded">{product.category}</div>
+                                    </div>
+                                    <div className="space-y-2">
+                                      <Label>Status</Label>
+                                      <div className="p-2 bg-gray-50 rounded">
+                                        <Badge variant={product.status === "active" ? "default" : "secondary"}>
+                                          {product.status}
+                                        </Badge>
+                                      </div>
+                                    </div>
+                                    <div className="space-y-2">
+                                      <Label>Price</Label>
+                                      <div className="p-2 bg-gray-50 rounded">₦{product.price.toLocaleString()}</div>
+                                    </div>
+                                    <div className="space-y-2">
+                                      <Label>Cost Price</Label>
+                                      <div className="p-2 bg-gray-50 rounded">₦{product.costPrice.toLocaleString()}</div>
+                                    </div>
+                                    <div className="space-y-2">
+                                      <Label>Current Stock</Label>
+                                      <div className="p-2 bg-gray-50 rounded">{product.quantity}</div>
+                                    </div>
+                                    <div className="space-y-2">
+                                      <Label>Min Stock Level</Label>
+                                      <div className="p-2 bg-gray-50 rounded">{product.minStockLevel}</div>
+                                    </div>
+                                    <div className="space-y-2">
+                                      <Label>Supplier</Label>
+                                      <div className="p-2 bg-gray-50 rounded">{product.supplier}</div>
+                                    </div>
+                                    <div className="space-y-2">
+                                      <Label>Created</Label>
+                                      <div className="p-2 bg-gray-50 rounded">
+                                        {new Date(product.createdAt).toLocaleDateString()}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div className="space-y-2">
+                                    <Label>Description</Label>
+                                    <div className="p-2 bg-gray-50 rounded min-h-[60px]">{product.description}</div>
+                                  </div>
+                                  {product.imageUrl && (
+                                    <div className="space-y-2">
+                                      <Label>Product Image</Label>
+                                      <img
+                                        src={product.imageUrl}
+                                        alt={product.name}
+                                        className="w-full max-w-xs h-48 object-cover rounded border"
+                                        onError={(e) => {
+                                          e.currentTarget.style.display = 'none'
+                                        }}
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              </DialogContent>
+                            </Dialog>
                             <Dialog>
                               <DialogTrigger asChild>
                                 <Button variant="ghost" size="sm" onClick={() => handleEditProduct(product)}>

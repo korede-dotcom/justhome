@@ -18,10 +18,14 @@ import {
   CheckCircle,
   XCircle,
   Clock,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
 } from "lucide-react"
 import { toast } from "sonner"
 import Navbar from "@/components/Navbar"
 import { exportToCSV, exportToExcel } from "@/utils/exportUtils"
+import { api, getAuthHeaders } from "@/lib/api"
 
 interface ActivityLog {
   id: string
@@ -45,6 +49,13 @@ const ActivitiesPage = () => {
   const [actionFilter, setActionFilter] = useState("all")
   const [statusFilter, setStatusFilter] = useState("all")
   const [dateFilter, setDateFilter] = useState("all")
+  const [loading, setLoading] = useState(false)
+
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
+  const [totalActivities, setTotalActivities] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
 
   const [currentUser] = useState(() => {
     const user = localStorage.getItem("currentUser")
@@ -54,7 +65,102 @@ const ActivitiesPage = () => {
     return localStorage.getItem("currentRole") || "Attendee"
   })
 
-  // Mock data - replace with actual API calls
+  // Fetch activities with pagination
+  const fetchActivities = async () => {
+    try {
+      setLoading(true)
+
+      const url = new URL(api.activities.list)
+      url.searchParams.append('page', currentPage.toString())
+      url.searchParams.append('size', pageSize.toString())
+
+      if (searchTerm.trim()) {
+        url.searchParams.append('search', searchTerm.trim())
+      }
+      if (actionFilter !== 'all') {
+        url.searchParams.append('action', actionFilter)
+      }
+      if (userFilter !== 'all') {
+        url.searchParams.append('userId', userFilter)
+      }
+      if (statusFilter !== 'all') {
+        url.searchParams.append('status', statusFilter)
+      }
+      if (dateFilter !== 'all') {
+        url.searchParams.append('dateFilter', dateFilter)
+      }
+
+      const response = await fetch(url.toString(), {
+        method: 'GET',
+        headers: getAuthHeaders(),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.status) {
+        throw new Error(data.message || 'Failed to fetch activities')
+      }
+
+      const activitiesData = data.data.activities || data.data
+      const pagination = data.data.pagination || {}
+
+      setActivities(activitiesData)
+      setFilteredActivities(activitiesData)
+
+      // Ensure we always have proper pagination data
+      const totalCount = pagination.total || activitiesData.length
+      const calculatedTotalPages = Math.ceil(totalCount / pageSize)
+
+      setTotalActivities(totalCount)
+      setTotalPages(Math.max(1, calculatedTotalPages))
+
+    } catch (error: any) {
+      console.error('Error fetching activities:', error)
+      toast.error(error.message || 'Failed to fetch activities')
+
+      // Fallback to empty state
+      setActivities([])
+      setFilteredActivities([])
+      setTotalActivities(0)
+      setTotalPages(1)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Handle page changes
+  const handlePageChange = (page: number) => {
+    setCurrentPage(page)
+  }
+
+  // Handle page size changes
+  const handlePageSizeChange = (size: string) => {
+    const newSize = parseInt(size)
+    setPageSize(newSize)
+    setCurrentPage(1)
+    // Trigger immediate fetch with new page size
+    setTimeout(() => fetchActivities(), 0)
+  }
+
+  // Fetch activities when component mounts or pagination/filters change
+  useEffect(() => {
+    fetchActivities()
+  }, [currentPage, pageSize, actionFilter, userFilter, statusFilter, dateFilter])
+
+  // Debounced search effect
+  useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      if (currentPage !== 1) {
+        setCurrentPage(1)
+      } else {
+        fetchActivities()
+      }
+    }, 500)
+
+    return () => clearTimeout(timeoutId)
+  }, [searchTerm])
+
+  // Mock data fallback - replace with actual API calls
   useEffect(() => {
     const mockActivities: ActivityLog[] = [
       {
@@ -468,6 +574,17 @@ const ActivitiesPage = () => {
                   <SelectItem value="month">Last Month</SelectItem>
                 </SelectContent>
               </Select>
+              <Select value={pageSize.toString()} onValueChange={handlePageSizeChange}>
+                <SelectTrigger className="w-full sm:w-[120px]">
+                  <SelectValue placeholder="Page size" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="5">5 per page</SelectItem>
+                  <SelectItem value="10">10 per page</SelectItem>
+                  <SelectItem value="20">20 per page</SelectItem>
+                  <SelectItem value="50">50 per page</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Activities Table */}
@@ -485,48 +602,134 @@ const ActivitiesPage = () => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredActivities.map((activity) => (
-                    <TableRow key={activity.id}>
-                      <TableCell className="font-mono text-sm">
-                        {new Date(activity.timestamp).toLocaleString()}
-                      </TableCell>
-                      <TableCell>
-                        <div>
-                          <p className="font-medium">{activity.user}</p>
-                          <p className="text-sm text-gray-500">{activity.userRole}</p>
+                  {loading ? (
+                    <TableRow>
+                      <TableCell colSpan={7} className="text-center py-8">
+                        <div className="flex items-center justify-center">
+                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                          Loading activities...
                         </div>
                       </TableCell>
-                      <TableCell className="hidden md:table-cell">
-                        <div className="flex items-center space-x-2">
-                          {getActionIcon(activity.action)}
-                          <span className="font-medium">{activity.action}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="max-w-xs">
-                        <p className="truncate" title={activity.description}>
-                          {activity.description}
-                        </p>
-                      </TableCell>
-                      <TableCell className="hidden lg:table-cell">
-                        <Badge variant="outline">{activity.entity}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center space-x-2">
-                          {getStatusIcon(activity.status)}
-                          <Badge className={getStatusColor(activity.status)}>{activity.status}</Badge>
-                        </div>
-                      </TableCell>
-                      <TableCell className="hidden xl:table-cell font-mono text-sm">{activity.ipAddress}</TableCell>
                     </TableRow>
-                  ))}
+                  ) : filteredActivities.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={7} className="text-center py-8">
+                        <Activity className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+                        <p className="text-gray-500">No activities found matching your criteria</p>
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredActivities.map((activity) => (
+                      <TableRow key={activity.id}>
+                        <TableCell className="font-mono text-sm">
+                          {new Date(activity.timestamp).toLocaleString()}
+                        </TableCell>
+                        <TableCell>
+                          <div>
+                            <p className="font-medium">{activity.user}</p>
+                            <p className="text-sm text-gray-500">{activity.userRole}</p>
+                          </div>
+                        </TableCell>
+                        <TableCell className="hidden md:table-cell">
+                          <div className="flex items-center space-x-2">
+                            {getActionIcon(activity.action)}
+                            <span className="font-medium">{activity.action}</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="max-w-xs">
+                          <p className="truncate" title={activity.description}>
+                            {activity.description}
+                          </p>
+                        </TableCell>
+                        <TableCell className="hidden lg:table-cell">
+                          <Badge variant="outline">{activity.entity}</Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center space-x-2">
+                            {getStatusIcon(activity.status)}
+                            <Badge className={getStatusColor(activity.status)}>{activity.status}</Badge>
+                          </div>
+                        </TableCell>
+                        <TableCell className="hidden xl:table-cell font-mono text-sm">{activity.ipAddress}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
                 </TableBody>
               </Table>
             </div>
 
-            {filteredActivities.length === 0 && (
-              <div className="text-center py-8">
-                <Activity className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-                <p className="text-gray-500">No activities found matching your criteria</p>
+            {/* Pagination Controls */}
+            {totalActivities > 0 && !loading && (
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mt-6">
+                <div className="flex items-center gap-4">
+                  <div className="text-sm text-gray-600">
+                    Showing {((currentPage - 1) * pageSize) + 1} to {Math.min(currentPage * pageSize, totalActivities)} of {totalActivities} activities
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-gray-600">Show:</span>
+                    <Select value={pageSize.toString()} onValueChange={handlePageSizeChange}>
+                      <SelectTrigger className="w-20">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="5">5</SelectItem>
+                        <SelectItem value="10">10</SelectItem>
+                        <SelectItem value="20">20</SelectItem>
+                        <SelectItem value="50">50</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handlePageChange(currentPage - 1)}
+                    disabled={currentPage === 1 || loading}
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    Previous
+                  </Button>
+
+                  <div className="flex items-center gap-1">
+                    {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                      let pageNum: number
+                      if (totalPages <= 5) {
+                        pageNum = i + 1
+                      } else if (currentPage <= 3) {
+                        pageNum = i + 1
+                      } else if (currentPage >= totalPages - 2) {
+                        pageNum = totalPages - 4 + i
+                      } else {
+                        pageNum = currentPage - 2 + i
+                      }
+
+                      return (
+                        <Button
+                          key={pageNum}
+                          variant={currentPage === pageNum ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => handlePageChange(pageNum)}
+                          disabled={loading}
+                          className="w-8 h-8 p-0"
+                        >
+                          {pageNum}
+                        </Button>
+                      )
+                    })}
+                  </div>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handlePageChange(currentPage + 1)}
+                    disabled={currentPage === totalPages || loading}
+                  >
+                    Next
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
             )}
           </CardContent>

@@ -17,6 +17,7 @@ export const api = {
     create: `${API_BASE_URL}/users`,
     update: (id: string) => `${API_BASE_URL}/users/${id}`,
     delete: (id: string) => `${API_BASE_URL}/users/${id}`,
+    packagers: `${API_BASE_URL}/users/packager`,
   },
 
   // Order endpoints
@@ -41,6 +42,7 @@ export const api = {
     delete: (id: string) => `${API_BASE_URL}/products/${id}`,
     categories: `${API_BASE_URL}/products/category`,
     upload: `${API_BASE_URL}/products/upload`,
+    uploadXlsx: `${API_BASE_URL}/products/upload-xlsx`,
     warehouse: {
       list: `${API_BASE_URL}/products`,
       create: `${API_BASE_URL}/products`,
@@ -89,6 +91,7 @@ export const api = {
     update: (id: string) => `${API_BASE_URL}/warehouses/${id}`,
     delete: (id: string) => `${API_BASE_URL}/warehouses/${id}`,
     report: (id: string) => `${API_BASE_URL}/warehouses/${id}/report`,
+    dashboard: `${API_BASE_URL}/warehouses/dashboard`,
     assignProduct: `${API_BASE_URL}/warehouses/assign-product`,
     products: {
       all: `${API_BASE_URL}/warehouses/products`,

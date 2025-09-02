@@ -5,8 +5,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Plus, Minus, ShoppingCart, User } from "lucide-react"
+import { Plus, Minus, ShoppingCart, User, Search, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import TransactionTable from "@/components/TransactionTable"
 import ProductViewer from "@/components/ProductViewer"
@@ -27,6 +28,24 @@ const AttendeeInterface = ({ onOrderSubmit, orders, currentUser }: AttendeeInter
   const [selectedProducts, setSelectedProducts] = useState<Product[]>([])
   const [availableProducts, setAvailableProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
+
+  // Products pagination and search state
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(12)
+  const [totalProducts, setTotalProducts] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
+  const [searchTerm, setSearchTerm] = useState("")
+  const [searchLocal, setSearchLocal] = useState("")
+
+  // Orders pagination and search state
+  const [myOrders, setMyOrders] = useState<Order[]>([])
+  const [ordersLoading, setOrdersLoading] = useState(true)
+  const [ordersCurrentPage, setOrdersCurrentPage] = useState(1)
+  const [ordersPageSize, setOrdersPageSize] = useState(10)
+  const [ordersTotalCount, setOrdersTotalCount] = useState(0)
+  const [ordersTotalPages, setOrdersTotalPages] = useState(1)
+  const [ordersSearchTerm, setOrdersSearchTerm] = useState("")
+  const [ordersSearchLocal, setOrdersSearchLocal] = useState("")
 
   // Enhanced sample products with images
   // const availableProducts: Product[] = [
@@ -112,10 +131,43 @@ const AttendeeInterface = ({ onOrderSubmit, orders, currentUser }: AttendeeInter
   //   },
   // ]
 
+  // Debounced search effect for products
+  useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      setSearchTerm(searchLocal)
+      setCurrentPage(1) // Reset to first page when searching
+    }, 500)
+
+    return () => clearTimeout(timeoutId)
+  }, [searchLocal])
+
+  // Debounced search effect for orders
+  useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      setOrdersSearchTerm(ordersSearchLocal)
+      setOrdersCurrentPage(1) // Reset to first page when searching
+    }, 500)
+
+    return () => clearTimeout(timeoutId)
+  }, [ordersSearchLocal])
+
+  // Fetch products with pagination and search
   useEffect(() => {
     const fetchProducts = async () => {
       try {
-        const res = await fetch(api.products.list, {
+        setLoading(true)
+        
+        // Build query parameters
+        const params = new URLSearchParams({
+          page: currentPage.toString(),
+          size: pageSize.toString(),
+        })
+        
+        if (searchTerm.trim()) {
+          params.append('search', searchTerm.trim())
+        }
+
+        const res = await fetch(`${api.products.list}?${params}`, {
           method: "GET",
           headers: getAuthHeaders(),
         })
@@ -125,17 +177,150 @@ const AttendeeInterface = ({ onOrderSubmit, orders, currentUser }: AttendeeInter
           throw new Error(json.message || "Failed to fetch products")
         }
 
-        setAvailableProducts(json.data)
-        toast.success("Products loaded successfully")
+        // Handle different API response structures
+        let products = []
+        let total = 0
+        let totalPages = 1
+
+        if (json.data && Array.isArray(json.data)) {
+          // Direct array: json.data
+          products = json.data
+          total = products.length
+          totalPages = Math.ceil(total / pageSize)
+        } else if (json.data && json.data.data && Array.isArray(json.data.data)) {
+          // Nested array: json.data.data
+          products = json.data.data
+          total = json.data.total || products.length
+          totalPages = json.data.totalPages || Math.ceil(total / pageSize)
+        } else if (json.data && json.data.products && Array.isArray(json.data.products)) {
+          // Products property: json.data.products
+          products = json.data.products
+          total = json.data.total || products.length
+          totalPages = json.data.totalPages || Math.ceil(total / pageSize)
+        } else if (json.data && json.data.items && Array.isArray(json.data.items)) {
+          // Items property: json.data.items
+          products = json.data.items
+          total = json.data.total || products.length
+          totalPages = json.data.totalPages || Math.ceil(total / pageSize)
+        } else {
+          console.warn("Unexpected API response structure:", json)
+          products = []
+          total = 0
+          totalPages = 1
+        }
+
+        setAvailableProducts(products)
+        setTotalProducts(total)
+        setTotalPages(totalPages)
+        
+        if (searchTerm.trim()) {
+          toast.success(`Found ${total} products matching "${searchTerm}"`)
+        } else {
+          toast.success("Products loaded successfully")
+        }
       } catch (err: any) {
-        toast.error("Failed to fetch products:", err.message)
+        console.error("Error fetching products:", err)
+        toast.error("Failed to fetch products: " + err.message)
+        setAvailableProducts([])
+        setTotalProducts(0)
+        setTotalPages(1)
       } finally {
         setLoading(false)
       }
     }
 
     fetchProducts()
-  }, [])
+  }, [currentPage, pageSize, searchTerm])
+
+  // Fetch orders with pagination and search
+  useEffect(() => {
+    const fetchOrders = async () => {
+      if (!currentUser?.id) return
+
+      try {
+        setOrdersLoading(true)
+
+        // Build query parameters for orders
+        const params = new URLSearchParams({
+          page: ordersCurrentPage.toString(),
+          limit: ordersPageSize.toString(),
+          attendeeId: currentUser.id, // Filter by current attendee
+        })
+
+        // Add search term if provided
+        if (ordersSearchTerm.trim()) {
+          params.append('search', ordersSearchTerm.trim())
+        }
+
+        console.log('Fetching orders with params:', params.toString())
+
+        const response = await fetch(`${api.orders.list}?${params.toString()}`, {
+          method: 'GET',
+          headers: getAuthHeaders(),
+        })
+
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`)
+        }
+
+        const data = await response.json()
+        console.log('Orders API response:', data)
+
+        if (data.status && data.data) {
+          // Handle different response structures
+          let ordersData = []
+          let totalCount = 0
+
+          if (Array.isArray(data.data)) {
+            // Direct array response
+            ordersData = data.data
+            totalCount = data.totalCount || data.data.length
+          } else if (data.data.data && Array.isArray(data.data.data)) {
+            // Nested data structure
+            ordersData = data.data.data
+            totalCount = data.data.totalCount || data.data.data.length
+          }
+
+          // Transform orders data to ensure proper structure
+          const transformedOrders = ordersData.map((order: any) => ({
+            ...order,
+            products: order?.OrderItem?.map((item: any) => ({
+              ...item.product,
+              quantity: item.quantity,
+            })) || order.products || [],
+            createdAt: new Date(order.createdAt),
+            updatedAt: new Date(order.updatedAt),
+          }))
+
+          setMyOrders(transformedOrders)
+          setOrdersTotalCount(totalCount)
+          setOrdersTotalPages(Math.ceil(totalCount / ordersPageSize))
+
+          console.log('Orders processed:', {
+            orders: transformedOrders.length,
+            totalCount,
+            totalPages: Math.ceil(totalCount / ordersPageSize),
+            currentPage: ordersCurrentPage
+          })
+        } else {
+          console.warn('Invalid orders API response structure:', data)
+          setMyOrders([])
+          setOrdersTotalCount(0)
+          setOrdersTotalPages(1)
+        }
+      } catch (err: any) {
+        console.error("Error fetching orders:", err)
+        toast.error("Failed to fetch orders: " + err.message)
+        setMyOrders([])
+        setOrdersTotalCount(0)
+        setOrdersTotalPages(1)
+      } finally {
+        setOrdersLoading(false)
+      }
+    }
+
+    fetchOrders()
+  }, [ordersCurrentPage, ordersPageSize, ordersSearchTerm, currentUser?.id])
 
   const addProduct = (product: Product) => {
     const existing = selectedProducts.find((p) => p.id === product.id)
@@ -257,7 +442,7 @@ const AttendeeInterface = ({ onOrderSubmit, orders, currentUser }: AttendeeInter
   }
   // const categories = ["all", ...new Set(availableProducts.map((p) => p.category))]
 
-  const myOrders = orders.filter((order) => order.attendee === "James - Tablet A")
+  // Orders are now fetched with server-side filtering, no need for client-side filtering
 
   return (
     <div className="space-y-4 lg:space-y-6">
@@ -278,12 +463,73 @@ const AttendeeInterface = ({ onOrderSubmit, orders, currentUser }: AttendeeInter
         </TabsList>
 
         <TabsContent value="products">
-          <ProductViewer
-            products={availableProducts}
-            onAddToCart={addProduct}
-            showAddToCart={true}
-            title="Product Catalog - Show to Customer"
-          />
+          <div className="space-y-4">
+            {/* Search Input */}
+            <Card>
+              <CardContent className="pt-6">
+                <div className="flex flex-col sm:flex-row gap-4">
+                  <div className="flex-1">
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                      <Input
+                        placeholder="Search products by name or category..."
+                        value={searchLocal}
+                        onChange={(e) => setSearchLocal(e.target.value)}
+                        className="pl-10"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            setSearchTerm(searchLocal)
+                          }
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-gray-600">Show:</span>
+                    <Select value={pageSize.toString()} onValueChange={(value) => setPageSize(Number(value))}>
+                      <SelectTrigger className="w-20">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="6">6</SelectItem>
+                        <SelectItem value="12">12</SelectItem>
+                        <SelectItem value="24">24</SelectItem>
+                        <SelectItem value="48">48</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <span className="text-sm text-gray-600">per page</span>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Loading State */}
+            {loading && (
+              <Card>
+                <CardContent className="text-center py-12">
+                  <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" />
+                  <p className="text-gray-600">Loading products...</p>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Product Viewer */}
+            {!loading && (
+              <ProductViewer
+                products={availableProducts}
+                onAddToCart={addProduct}
+                showAddToCart={true}
+                title="Product Catalog - Show to Customer"
+                // Pass pagination info for display
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalProducts={totalProducts}
+                onPageChange={setCurrentPage}
+                onPageSizeChange={setPageSize}
+                pageSize={pageSize}
+              />
+            )}
+          </div>
         </TabsContent>
 
         <TabsContent value="create-order" className="space-y-4 lg:space-y-6">
@@ -349,7 +595,7 @@ const AttendeeInterface = ({ onOrderSubmit, orders, currentUser }: AttendeeInter
                         <div className="flex-1">
                           <h4 className="font-semibold">{product.name}</h4>
                           <p className="text-sm text-gray-600">₦{product.price.toLocaleString()} each</p>
-                          <p className="text-xs text-gray-500">Category: {product.category || 'Uncategorized'}</p>
+                          <p className="text-xs text-gray-500">Category: {typeof product.category === 'object' ? product.category?.name || 'Uncategorized' : product.category || 'Uncategorized'}</p>
                         </div>
                       </div>
                       <div className="flex items-center gap-2 w-full lg:w-auto justify-between lg:justify-end">
@@ -403,12 +649,100 @@ const AttendeeInterface = ({ onOrderSubmit, orders, currentUser }: AttendeeInter
         </TabsContent>
 
         <TabsContent value="my-orders">
-          <TransactionTable
-            orders={myOrders}
-            title="My Orders"
-            showActions={true}
-            onViewOrder={(order) => <ReceiptGenerator order={order} title="View Receipt" />}
-          />
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center justify-between">
+                <span>My Orders</span>
+                <div className="text-sm font-normal text-muted-foreground">
+                  {ordersTotalCount} total orders
+                </div>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {/* Search and Controls */}
+              <div className="flex flex-col sm:flex-row gap-4">
+                <div className="flex-1">
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                    <Input
+                      placeholder="Search orders by receipt ID, customer name..."
+                      value={ordersSearchLocal}
+                      onChange={(e) => setOrdersSearchLocal(e.target.value)}
+                      className="pl-10"
+                    />
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <Select value={ordersPageSize.toString()} onValueChange={(value) => {
+                    setOrdersPageSize(Number(value))
+                    setOrdersCurrentPage(1)
+                  }}>
+                    <SelectTrigger className="w-24">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="5">5</SelectItem>
+                      <SelectItem value="10">10</SelectItem>
+                      <SelectItem value="20">20</SelectItem>
+                      <SelectItem value="50">50</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              {/* Orders Table */}
+              {ordersLoading ? (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+                  <span className="ml-2 text-gray-600">Loading orders...</span>
+                </div>
+              ) : (
+                <>
+                  <TransactionTable
+                    orders={myOrders}
+                    title=""
+                    showActions={true}
+                    isServerSidePagination={true}
+                    currentPage={ordersCurrentPage}
+                    totalPages={ordersTotalPages}
+                    pageSize={ordersPageSize}
+                    totalCount={ordersTotalCount}
+                    onPageChange={setOrdersCurrentPage}
+                  />
+
+                  {/* Pagination Controls */}
+                  {ordersTotalPages > 1 && (
+                    <div className="flex items-center justify-between">
+                      <div className="text-sm text-gray-600">
+                        Showing {((ordersCurrentPage - 1) * ordersPageSize) + 1} to {Math.min(ordersCurrentPage * ordersPageSize, ordersTotalCount)} of {ordersTotalCount} orders
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setOrdersCurrentPage(prev => Math.max(1, prev - 1))}
+                          disabled={ordersCurrentPage === 1}
+                        >
+                          Previous
+                        </Button>
+                        <span className="text-sm">
+                          Page {ordersCurrentPage} of {ordersTotalPages}
+                        </span>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setOrdersCurrentPage(prev => Math.min(ordersTotalPages, prev + 1))}
+                          disabled={ordersCurrentPage === ordersTotalPages}
+                        >
+                          Next
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
         <TabsContent value="shop-products">

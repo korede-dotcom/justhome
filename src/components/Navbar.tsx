@@ -126,9 +126,9 @@ const Navbar = ({ currentUser, currentRole, onRoleChange }: NavbarProps) => {
   )
 
   return (
-    <nav className="bg-background shadow-lg border-b sticky top-0 z-50">
+    <nav className="bg-background shadow-lg border-b sticky top-0 z-50 backdrop-blur-sm bg-background/95 supports-[backdrop-filter]:bg-background/60 overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-16">
+        <div className="flex justify-between items-center h-16 overflow-hidden">
           {/* Logo and Brand */}
           <div className="flex items-center space-x-4">
             <img src={logo || "/placeholder.svg"} alt="Logo" className="h-10 w-12" />
@@ -139,22 +139,23 @@ const Navbar = ({ currentUser, currentRole, onRoleChange }: NavbarProps) => {
           </div>
 
           {/* Desktop Navigation */}
-          <div className="hidden lg:flex items-center space-x-4">
+          <div className="hidden lg:flex items-center space-x-2 overflow-hidden">
             {navItems.map((item) => (
               <Button
                 key={item.path}
                 variant={isActive(item.path) ? "default" : "ghost"}
-                className="flex items-center space-x-2"
+                className="flex items-center space-x-2 flex-shrink-0"
                 onClick={() => handleNavigation(item.path)}
+                size="sm"
               >
                 <item.icon className="h-4 w-4" />
-                <span className="hidden xl:inline">{item.label}</span>
+                <span className="hidden xl:inline whitespace-nowrap">{item.label}</span>
               </Button>
             ))}
           </div>
 
           {/* Right Side Actions */}
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center space-x-2 flex-shrink-0">
             {/* Theme Toggle */}
             <ThemeToggle />
 

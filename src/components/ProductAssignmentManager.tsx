@@ -25,7 +25,10 @@ import {
   BarChart3,
   CheckCircle,
   Clock,
-  AlertCircle
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  Loader2
 } from "lucide-react"
 import { api, getAuthHeaders } from "@/lib/api"
 import type { User } from "@/pages/Dashboard"
@@ -130,6 +133,7 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
   const [assignments, setAssignments] = useState<ProductAssignment[]>([])
   const [loading, setLoading] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
+  const [searchLocal, setSearchLocal] = useState("")
   const [selectedWarehouse, setSelectedWarehouse] = useState<string>("all")
   const [selectedShop, setSelectedShop] = useState<string>("all")
   const [isAssignDialogOpen, setIsAssignDialogOpen] = useState(false)
@@ -137,8 +141,61 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
   const [assignmentQuantity, setAssignmentQuantity] = useState<number>(1)
   const [targetShopId, setTargetShopId] = useState<string>("")
 
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
+  const [totalAssignments, setTotalAssignments] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
+  const [loadingAssignments, setLoadingAssignments] = useState(false)
+
+  // Warehouse search state
+  const [warehouseSearchTerm, setWarehouseSearchTerm] = useState("")
+
+  // Shop search state
+  const [shopSearchTerm, setShopSearchTerm] = useState("")
+
+  // Filter warehouses based on search term
+  const filteredWarehouses = warehouses.filter((warehouse) => {
+    if (!warehouseSearchTerm) return true
+
+    const searchLower = warehouseSearchTerm.toLowerCase()
+    return (
+      warehouse.name.toLowerCase().includes(searchLower) ||
+      warehouse.location.toLowerCase().includes(searchLower) ||
+      warehouse.description?.toLowerCase().includes(searchLower)
+    )
+  })
+
+  // Filter shops based on search term
+  const filteredShops = shops.filter((shop) => {
+    if (!shopSearchTerm) return true
+
+    const searchLower = shopSearchTerm.toLowerCase()
+    return (
+      shop.name.toLowerCase().includes(searchLower) ||
+      shop.location.toLowerCase().includes(searchLower) ||
+      shop.description?.toLowerCase().includes(searchLower)
+    )
+  })
+
   // Permission check
   const canAssignProducts = ["CEO", "Admin"].includes(currentUser.role)
+
+  // Debounce search
+  useEffect(() => {
+    const handle = setTimeout(() => {
+      if (searchTerm !== searchLocal) {
+        setSearchTerm(searchLocal)
+        setCurrentPage(1)
+      }
+    }, 400)
+    return () => clearTimeout(handle)
+  }, [searchLocal])
+
+  // Reset page when filters change
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [selectedWarehouse, selectedShop, searchTerm])
 
   useEffect(() => {
     if (canAssignProducts) {
@@ -155,7 +212,7 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
     if (canAssignProducts && warehouses.length > 0) {
       fetchAllAssignments()
     }
-  }, [warehouses, canAssignProducts])
+  }, [warehouses, canAssignProducts, currentPage, pageSize, searchTerm, selectedWarehouse, selectedShop])
 
   const fetchWarehouses = async () => {
     try {
@@ -246,9 +303,20 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
     }
 
     try {
-      // Fetch assignments from all warehouses
+      setLoadingAssignments(true)
+      
+      // Build query parameters for pagination and search
+      const params = new URLSearchParams({
+        page: currentPage.toString(),
+        size: pageSize.toString(),
+        ...(searchTerm && { search: searchTerm }),
+        ...(selectedWarehouse !== "all" && { warehouseId: selectedWarehouse }),
+        ...(selectedShop !== "all" && { shopId: selectedShop })
+      })
+
+      // Fetch assignments with pagination
       const warehousePromises = warehouses.map(warehouse =>
-        fetch(api.warehouses.report(warehouse.id), {
+        fetch(`${api.warehouses.report(warehouse.id)}?${params}`, {
           method: "GET",
           headers: getAuthHeaders(),
         }).then(res => res.json()).catch(err => {
@@ -259,19 +327,30 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
 
       const warehouseReports = await Promise.all(warehousePromises)
       const allAssignments: ProductAssignment[] = []
+      let totalCount = 0
 
       warehouseReports.forEach((report) => {
         if (report.status && report.data?.warehouse?.productAssignments) {
           // The assignments already come with populated product and shop data
           const assignments = report.data.warehouse.productAssignments
           allAssignments.push(...assignments)
+          
+          // Update totals from the first valid response
+          if (totalCount === 0 && report.data.total) {
+            totalCount = report.data.total
+          }
         }
       })
 
       setAssignments(allAssignments)
+      setTotalAssignments(totalCount || allAssignments.length)
+      setTotalPages(Math.max(1, Math.ceil((totalCount || allAssignments.length) / pageSize)))
+      
     } catch (err: any) {
       console.error("Error fetching assignments:", err)
       toast.error(err.message || "Failed to fetch assignments")
+    } finally {
+      setLoadingAssignments(false)
     }
   }
 
@@ -375,15 +454,6 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
   }
 
   // Filter functions with error handling
-  const filteredWarehouses = warehouses.filter(warehouse => {
-    try {
-      return warehouse.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-             warehouse.location?.toLowerCase().includes(searchTerm.toLowerCase())
-    } catch (err) {
-      console.error("Error filtering warehouses:", err)
-      return true
-    }
-  })
 
   const filteredAssignments = assignments.filter(assignment => {
     try {
@@ -403,7 +473,6 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
     }
   })
 
-  const totalAssignments = assignments?.length || 0
   const totalProducts = warehouses?.reduce((sum, w) => sum + (w.products?.length || 0), 0) || 0
   const totalShops = shops?.length || 0
   const activeAssignments = assignments?.filter(a => a.shop?.isActive)?.length || 0
@@ -429,7 +498,7 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-gray-600">Total Assignments</p>
-                <p className="text-2xl font-bold text-blue-600">{totalAssignments}</p>
+                <p className="text-2xl font-bold text-blue-600">{totalAssignments || assignments?.length || 0}</p>
               </div>
               <Activity className="h-8 w-8 text-blue-600" />
             </div>
@@ -492,16 +561,52 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
             <CardContent>
               {/* Filters */}
               <div className="flex flex-col sm:flex-row gap-4 mb-6">
-                <div className="flex-1">
-                  <div className="relative">
+                <div className="flex gap-2 flex-1">
+                  <div className="relative flex-1">
                     <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
                       placeholder="Search assignments..."
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
+                      value={searchLocal}
+                      onChange={(e) => setSearchLocal(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          setSearchTerm(searchLocal)
+                          setCurrentPage(1)
+                        }
+                      }}
                       className="pl-8"
                     />
                   </div>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSearchTerm(searchLocal)
+                      setCurrentPage(1)
+                      if (searchLocal) {
+                        toast.info(`Searching assignments for "${searchLocal}"`)
+                      }
+                    }}
+                    disabled={loadingAssignments}
+                    className="px-4"
+                  >
+                    <Search className="h-4 w-4 mr-2" />
+                    Search
+                  </Button>
+                  {searchTerm && (
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setSearchTerm("")
+                        setSearchLocal("")
+                        setCurrentPage(1)
+                        toast.info("Search cleared")
+                      }}
+                      disabled={loadingAssignments}
+                      className="px-4"
+                    >
+                      Clear
+                    </Button>
+                  )}
                 </div>
                 <Select value={selectedWarehouse} onValueChange={setSelectedWarehouse}>
                   <SelectTrigger className="w-[200px]">
@@ -546,23 +651,23 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {loading ? (
+                    {loadingAssignments ? (
                       <TableRow>
-                        <TableCell colSpan={6} className="text-center py-8">
+                        <TableCell colSpan={7} className="text-center py-8">
                           <div className="flex items-center justify-center">
-                            <Clock className="h-4 w-4 mr-2 animate-spin" />
+                            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                             Loading assignments...
                           </div>
                         </TableCell>
                       </TableRow>
-                    ) : filteredAssignments.length === 0 ? (
+                    ) : assignments.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={6} className="text-center py-8 text-gray-500">
+                        <TableCell colSpan={7} className="text-center py-8 text-gray-500">
                           No assignments found
                         </TableCell>
                       </TableRow>
                     ) : (
-                      filteredAssignments.map((assignment) => (
+                      assignments.map((assignment) => (
                         <TableRow key={assignment.id}>
                           <TableCell>
                             <div>
@@ -603,6 +708,73 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
                   </TableBody>
                 </Table>
               </div>
+
+              {/* Pagination Controls */}
+              {totalAssignments > 0 && (
+                <div className="mt-4 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
+                  <div className="flex items-center gap-2 text-sm text-gray-600">
+                    <span>Showing {((currentPage - 1) * pageSize) + 1} to {Math.min(currentPage * pageSize, totalAssignments)} of {totalAssignments} assignments</span>
+                  </div>
+                  
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-gray-600">Rows per page:</span>
+                      <Select value={pageSize.toString()} onValueChange={(value) => {
+                        setPageSize(parseInt(value))
+                        setCurrentPage(1)
+                      }}>
+                        <SelectTrigger className="w-20">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="5">5</SelectItem>
+                          <SelectItem value="10">10</SelectItem>
+                          <SelectItem value="20">20</SelectItem>
+                          <SelectItem value="50">50</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                        disabled={currentPage === 1 || loadingAssignments}
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </Button>
+                      
+                      <div className="flex items-center gap-1">
+                        {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                          const page = i + 1
+                          return (
+                            <Button
+                              key={page}
+                              variant={currentPage === page ? "default" : "outline"}
+                              size="sm"
+                              onClick={() => setCurrentPage(page)}
+                              disabled={loadingAssignments}
+                              className="w-8 h-8 p-0"
+                            >
+                              {page}
+                            </Button>
+                          )
+                        })}
+                      </div>
+                      
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                        disabled={currentPage === totalPages || loadingAssignments}
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -687,8 +859,67 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
               </div>
             </CardHeader>
             <CardContent>
+              {/* Warehouse Search */}
+              <div className="mb-6">
+                <div className="flex gap-3">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                    <Input
+                      placeholder="Search warehouses by name, location, or description..."
+                      value={warehouseSearchTerm}
+                      onChange={(e) => setWarehouseSearchTerm(e.target.value)}
+                      className="pl-10"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          if (warehouseSearchTerm) {
+                            toast.info(`Searching warehouses for "${warehouseSearchTerm}"`)
+                          }
+                        }
+                      }}
+                    />
+                  </div>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      if (warehouseSearchTerm) {
+                        toast.info(`Searching warehouses for "${warehouseSearchTerm}"`)
+                      } else {
+                        toast.info("Enter a search term to filter warehouses")
+                      }
+                    }}
+                    className="px-4"
+                  >
+                    <Search className="h-4 w-4 mr-2" />
+                    Search
+                  </Button>
+                  {warehouseSearchTerm && (
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setWarehouseSearchTerm("")
+                        toast.info("Warehouse search cleared")
+                      }}
+                      className="px-4"
+                    >
+                      Clear
+                    </Button>
+                  )}
+                </div>
+              </div>
+
               <div className="space-y-6">
-                {filteredWarehouses.map((warehouse) => (
+                {filteredWarehouses.length === 0 ? (
+                  <div className="text-center py-12 text-gray-500">
+                    <Warehouse className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                    <p className="text-lg font-medium">
+                      {warehouseSearchTerm ? "No warehouses found matching your search" : "No warehouses available"}
+                    </p>
+                    {warehouseSearchTerm && (
+                      <p className="text-sm">Try adjusting your search terms</p>
+                    )}
+                  </div>
+                ) : (
+                  filteredWarehouses.map((warehouse) => (
                   <div key={warehouse.id} className="border rounded-lg p-4">
                     <div className="flex items-center justify-between mb-4">
                       <div>
@@ -764,7 +995,8 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
                       </div>
                     )}
                   </div>
-                ))}
+                  ))
+                )}
               </div>
             </CardContent>
           </Card>
@@ -778,8 +1010,67 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
               <CardDescription>View products assigned to each shop</CardDescription>
             </CardHeader>
             <CardContent>
+              {/* Shop Search */}
+              <div className="mb-6">
+                <div className="flex gap-3">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                    <Input
+                      placeholder="Search shops by name, location, or description..."
+                      value={shopSearchTerm}
+                      onChange={(e) => setShopSearchTerm(e.target.value)}
+                      className="pl-10"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          if (shopSearchTerm) {
+                            toast.info(`Searching shops for "${shopSearchTerm}"`)
+                          }
+                        }
+                      }}
+                    />
+                  </div>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      if (shopSearchTerm) {
+                        toast.info(`Searching shops for "${shopSearchTerm}"`)
+                      } else {
+                        toast.info("Enter a search term to filter shops")
+                      }
+                    }}
+                    className="px-4"
+                  >
+                    <Search className="h-4 w-4 mr-2" />
+                    Search
+                  </Button>
+                  {shopSearchTerm && (
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setShopSearchTerm("")
+                        toast.info("Shop search cleared")
+                      }}
+                      className="px-4"
+                    >
+                      Clear
+                    </Button>
+                  )}
+                </div>
+              </div>
+
               <div className="space-y-6">
-                {shops.map((shop) => {
+                {filteredShops.length === 0 ? (
+                  <div className="text-center py-12 text-gray-500">
+                    <Store className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                    <p className="text-lg font-medium">
+                      {shopSearchTerm ? "No shops found matching your search" : "No shops available"}
+                    </p>
+                    {shopSearchTerm && (
+                      <p className="text-sm">Try adjusting your search terms</p>
+                    )}
+                  </div>
+                ) : (
+                  filteredShops.map((shop) => {
                   const shopAssignments = assignments.filter(a => a.shopId === shop.id)
                   const totalAssignedProducts = shopAssignments.reduce((sum, a) => sum + (a.quantity || 0), 0)
 
@@ -853,7 +1144,8 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
                       )}
                     </div>
                   )
-                })}
+                  })
+                )}
               </div>
             </CardContent>
           </Card>

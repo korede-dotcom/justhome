@@ -21,6 +21,8 @@ import {
   Clock,
   Eye,
   Plus,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react"
 import type { ActivityLog, User as UserType } from "@/pages/Dashboard"
 
@@ -29,15 +31,47 @@ interface ActivityLogsProps {
   users: UserType[]
   onRefresh?: () => void
   onAddSample?: () => void
+  // Server-side pagination props
+  loading?: boolean
+  totalLogs?: number
+  currentPage?: number
+  pageSize?: number
+  totalPages?: number
+  onPageChange?: (page: number) => void
+  onPageSizeChange?: (size: number) => void
+  onSearchChange?: (search: string) => void
+  onUserFilterChange?: (userId: string) => void
+  onActionFilterChange?: (action: string) => void
+  onDateFilterChange?: (dateFilter: string) => void
 }
 
-const ActivityLogs = ({ logs, users, onRefresh, onAddSample }: ActivityLogsProps) => {
+const ActivityLogs = ({
+  logs,
+  users,
+  onRefresh,
+  onAddSample,
+  // Server-side pagination props
+  loading = false,
+  totalLogs = 0,
+  currentPage: serverCurrentPage = 1,
+  pageSize: serverPageSize = 20,
+  totalPages: serverTotalPages = 1,
+  onPageChange,
+  onPageSizeChange,
+  onSearchChange,
+  onUserFilterChange,
+  onActionFilterChange,
+  onDateFilterChange
+}: ActivityLogsProps) => {
   const [searchTerm, setSearchTerm] = useState("")
   const [userFilter, setUserFilter] = useState<string>("all")
   const [actionFilter, setActionFilter] = useState<string>("all")
   const [dateFilter, setDateFilter] = useState<string>("all")
   const [currentPage, setCurrentPage] = useState(1)
   const itemsPerPage = 20
+
+  // Use server-side pagination if handlers are provided
+  const isServerSide = !!onPageChange
 
   const getActionIcon = (action: string) => {
     switch (action) {
@@ -105,7 +139,8 @@ const ActivityLogs = ({ logs, users, onRefresh, onAddSample }: ActivityLogsProps
     }
   }
 
-  const filteredLogs = logs.filter((log) => {
+  // Client-side filtering (only when not using server-side pagination)
+  const filteredLogs = isServerSide ? logs : logs.filter((log) => {
     const matchesSearch =
       log.user.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
       log.action.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -136,9 +171,14 @@ const ActivityLogs = ({ logs, users, onRefresh, onAddSample }: ActivityLogsProps
     return matchesSearch && matchesUser && matchesAction && matchesDate
   })
 
-  const totalPages = Math.ceil(filteredLogs.length / itemsPerPage)
-  const startIndex = (currentPage - 1) * itemsPerPage
-  const paginatedLogs = filteredLogs.slice(startIndex, startIndex + itemsPerPage)
+  // Pagination logic
+  const effectiveCurrentPage = isServerSide ? serverCurrentPage : currentPage
+  const effectivePageSize = isServerSide ? serverPageSize : itemsPerPage
+  const effectiveTotalPages = isServerSide ? serverTotalPages : Math.ceil(filteredLogs.length / itemsPerPage)
+  const effectiveTotalLogs = isServerSide ? totalLogs : filteredLogs.length
+
+  const startIndex = isServerSide ? 0 : (currentPage - 1) * itemsPerPage
+  const paginatedLogs = isServerSide ? filteredLogs : filteredLogs.slice(startIndex, startIndex + itemsPerPage)
 
   const exportToCSV = () => {
     const headers = ["Timestamp", "User", "Action", "Details", "IP Address"]
@@ -287,13 +327,27 @@ const ActivityLogs = ({ logs, users, onRefresh, onAddSample }: ActivityLogsProps
                 <Input
                   placeholder="Search activities..."
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onChange={(e) => {
+                    const value = e.target.value
+                    setSearchTerm(value)
+                    if (isServerSide && onSearchChange) {
+                      onSearchChange(value)
+                    }
+                  }}
                   className="pl-10"
                 />
               </div>
             </div>
 
-            <Select value={userFilter} onValueChange={setUserFilter}>
+            <Select
+              value={userFilter}
+              onValueChange={(value) => {
+                setUserFilter(value)
+                if (isServerSide && onUserFilterChange) {
+                  onUserFilterChange(value)
+                }
+              }}
+            >
               <SelectTrigger className="w-48">
                 <SelectValue placeholder="Filter by user" />
               </SelectTrigger>
@@ -307,7 +361,15 @@ const ActivityLogs = ({ logs, users, onRefresh, onAddSample }: ActivityLogsProps
               </SelectContent>
             </Select>
 
-            <Select value={actionFilter} onValueChange={setActionFilter}>
+            <Select
+              value={actionFilter}
+              onValueChange={(value) => {
+                setActionFilter(value)
+                if (isServerSide && onActionFilterChange) {
+                  onActionFilterChange(value)
+                }
+              }}
+            >
               <SelectTrigger className="w-48">
                 <SelectValue placeholder="Filter by action" />
               </SelectTrigger>
@@ -321,7 +383,15 @@ const ActivityLogs = ({ logs, users, onRefresh, onAddSample }: ActivityLogsProps
               </SelectContent>
             </Select>
 
-            <Select value={dateFilter} onValueChange={setDateFilter}>
+            <Select
+              value={dateFilter}
+              onValueChange={(value) => {
+                setDateFilter(value)
+                if (isServerSide && onDateFilterChange) {
+                  onDateFilterChange(value)
+                }
+              }}
+            >
               <SelectTrigger className="w-48">
                 <SelectValue placeholder="Filter by date" />
               </SelectTrigger>
@@ -397,27 +467,105 @@ const ActivityLogs = ({ logs, users, onRefresh, onAddSample }: ActivityLogsProps
           </div>
 
           {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between mt-4">
-              <div className="text-sm text-gray-600">
-                Page {currentPage} of {totalPages}
+          {effectiveTotalLogs > 0 && (
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mt-4 pt-4 border-t">
+              <div className="flex items-center gap-4">
+                <div className="text-sm text-gray-600">
+                  Showing {((effectiveCurrentPage - 1) * effectivePageSize) + 1} to {Math.min(effectiveCurrentPage * effectivePageSize, effectiveTotalLogs)} of {effectiveTotalLogs} activities
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-gray-600">Show:</span>
+                  <Select
+                    value={effectivePageSize.toString()}
+                    onValueChange={(value) => {
+                      const newSize = Number(value)
+                      if (isServerSide && onPageSizeChange) {
+                        onPageSizeChange(newSize)
+                      } else {
+                        // Handle client-side page size change
+                        setCurrentPage(1)
+                        // Note: For client-side, we need to update itemsPerPage in the parent component
+                        // This should be handled by the parent component's logic
+                      }
+                    }}
+                  >
+                    <SelectTrigger className="w-20">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="5">5</SelectItem>
+                      <SelectItem value="10">10</SelectItem>
+                      <SelectItem value="20">20</SelectItem>
+                      <SelectItem value="50">50</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
-              <div className="flex gap-2">
+
+              <div className="flex items-center gap-2">
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
-                  disabled={currentPage === 1}
+                  onClick={() => {
+                    if (isServerSide && onPageChange) {
+                      onPageChange(Math.max(1, effectiveCurrentPage - 1))
+                    } else {
+                      setCurrentPage((prev) => Math.max(1, prev - 1))
+                    }
+                  }}
+                  disabled={effectiveCurrentPage === 1}
                 >
+                  <ChevronLeft className="h-4 w-4" />
                   Previous
                 </Button>
+
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: Math.min(5, effectiveTotalPages) }, (_, i) => {
+                    let pageNum
+                    if (effectiveTotalPages <= 5) {
+                      pageNum = i + 1
+                    } else if (effectiveCurrentPage <= 3) {
+                      pageNum = i + 1
+                    } else if (effectiveCurrentPage >= effectiveTotalPages - 2) {
+                      pageNum = effectiveTotalPages - 4 + i
+                    } else {
+                      pageNum = effectiveCurrentPage - 2 + i
+                    }
+
+                    return (
+                      <Button
+                        key={pageNum}
+                        variant={effectiveCurrentPage === pageNum ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => {
+                          if (isServerSide && onPageChange) {
+                            onPageChange(pageNum)
+                          } else {
+                            setCurrentPage(pageNum)
+                          }
+                        }}
+                        className="w-8 h-8 p-0"
+                      >
+                        {pageNum}
+                      </Button>
+                    )
+                  })}
+                </div>
+
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
-                  disabled={currentPage === totalPages}
+                  onClick={() => {
+                    if (isServerSide && onPageChange) {
+                      onPageChange(Math.min(effectiveTotalPages, effectiveCurrentPage + 1))
+                    } else {
+                      setCurrentPage((prev) => Math.min(effectiveTotalPages, prev + 1))
+                    }
+                  }}
+                  disabled={effectiveCurrentPage === effectiveTotalPages}
                 >
                   Next
+                  <ChevronRight className="h-4 w-4" />
                 </Button>
               </div>
             </div>

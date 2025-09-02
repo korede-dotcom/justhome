@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,10 +11,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { UserPlus, Edit, Search, Users, Shield, ShieldCheck, Package, ShoppingCart, Eye, Tag } from "lucide-react"
+import { UserPlus, Edit, Search, Users, Shield, ShieldCheck, Package, ShoppingCart, Eye, Tag, Loader2 } from "lucide-react"
 import { toast } from "sonner"
-import type { User, UserRole, Shop, Warehouse } from "@/pages/Dashboard"
 import { api, getAuthHeaders } from "@/lib/api"
+import type { User, UserRole, Shop, Warehouse } from "@/pages/Dashboard"
 
 interface UserManagementProps {
   users: User[]
@@ -38,6 +38,20 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
   const [productSearchTerm, setProductSearchTerm] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
   const [loading, setLoading] = useState(false)
+
+  // Add pagination state
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
+  const [totalProducts, setTotalProducts] = useState(0)
+  const [totalPages, setTotalPages] = useState(0)
+
+  // Users pagination state
+  const [usersCurrentPage, setUsersCurrentPage] = useState(1)
+  const [usersPageSize, setUsersPageSize] = useState(10)
+  const [totalUsers, setTotalUsers] = useState(0)
+  const [usersTotalPages, setUsersTotalPages] = useState(0)
+  const [loadingUsers, setLoadingUsers] = useState(false)
+  const [paginatedUsers, setPaginatedUsers] = useState<User[]>([])
 
   const [newUser, setNewUser] = useState({
     username: "",
@@ -82,15 +96,27 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
     return role === "Warehousekeeper"
   }
 
-  // Fetch products for catalog
-  const fetchProductCatalog = async () => {
+  // Fetch products for catalog with pagination
+  const fetchProductCatalog = async (page = 1, size = 10, search = "") => {
     try {
       setLoading(true)
-      const endpoint = currentUser.shopId
-        ? api.shops.products.myShopProducts(currentUser.shopId)
-        : api.warehouses.products.all
+      
+      // For Admin/CEO, use warehouse products endpoint, for shop users use shop-specific endpoint
+      const endpoint = (currentUser.role === "Admin" || currentUser.role === "CEO")
+        ? api.warehouses.products.all
+        : currentUser.shopId
+          ? api.shops.products.myShopProducts(currentUser.shopId)
+          : api.warehouses.products.all
 
-      const res = await fetch(endpoint, {
+      // Add pagination and search params
+      const url = new URL(endpoint)
+      url.searchParams.append('page', page.toString())
+      url.searchParams.append('size', size.toString())
+      if (search.trim()) {
+        url.searchParams.append('search', search.trim())
+      }
+
+      const res = await fetch(url.toString(), {
         method: "GET",
         headers: getAuthHeaders(),
       })
@@ -101,13 +127,27 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
 
       const response = await res.json()
       if (response.status && response.data) {
-        setProducts(response.data)
+        setProducts(response.data.products || response.data)
+        setTotalProducts(response.data.total || response.data.length)
+        setTotalPages(response.data.totalPages || Math.ceil((response.data.total || response.data.length) / size))
+        setCurrentPage(page)
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to fetch products")
     } finally {
       setLoading(false)
     }
+  }
+
+  // Handle pagination
+  const handlePageChange = (page: number) => {
+    fetchProductCatalog(page, pageSize, productSearchTerm)
+  }
+
+  // Handle search with pagination reset
+  const handleSearch = (searchTerm: string) => {
+    setProductSearchTerm(searchTerm)
+    fetchProductCatalog(1, pageSize, searchTerm)
   }
 
   // Filter products for catalog
@@ -202,6 +242,91 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
     toast.success(`User ${isActive ? "activated" : "deactivated"} successfully`)
   }
 
+  // Helper function to format dates safely
+  const formatDate = (dateString: string | Date | null | undefined) => {
+    if (!dateString) return "N/A"
+    try {
+      const date = typeof dateString === 'string' ? new Date(dateString) : dateString
+      return date.toLocaleDateString()
+    } catch (error) {
+      return "Invalid Date"
+    }
+  }
+
+  const formatDateTime = (dateString: string | Date | null | undefined) => {
+    if (!dateString) return "N/A"
+    try {
+      const date = typeof dateString === 'string' ? new Date(dateString) : dateString
+      return {
+        date: date.toLocaleDateString(),
+        time: date.toLocaleTimeString()
+      }
+    } catch (error) {
+      return { date: "Invalid Date", time: "" }
+    }
+  }
+
+  // Fetch paginated users
+  const fetchPaginatedUsers = async (page: number = usersCurrentPage, size: number = usersPageSize) => {
+    try {
+      setLoadingUsers(true)
+      const res = await fetch(`${api.users.list}?page=${page}&size=${size}`, {
+        method: "GET",
+        headers: getAuthHeaders(),
+      })
+
+      if (!res.ok) {
+        throw new Error("Failed to fetch users")
+      }
+
+      const response = await res.json()
+      console.log("Users API response:", response)
+
+      if (response.status && response.data) {
+        // Handle nested data structure: response.data.data
+        const usersData = response.data.data || response.data.users || response.data
+        const users = Array.isArray(usersData) ? usersData : []
+
+        setPaginatedUsers(users)
+        setTotalUsers(response.data.total || users.length)
+        setUsersTotalPages(Math.ceil((response.data.total || users.length) / size))
+
+        console.log("Processed users:", users)
+        console.log("Total users:", response.data.total || users.length)
+      } else {
+        setPaginatedUsers([])
+        setTotalUsers(0)
+        setUsersTotalPages(0)
+      }
+    } catch (err: any) {
+      console.error("Error fetching users:", err)
+      toast.error(err.message || "Failed to fetch users")
+      setPaginatedUsers([])
+      setTotalUsers(0)
+      setUsersTotalPages(0)
+    } finally {
+      setLoadingUsers(false)
+    }
+  }
+
+  // Handle users page change
+  const handleUsersPageChange = (page: number) => {
+    setUsersCurrentPage(page)
+    fetchPaginatedUsers(page, usersPageSize)
+  }
+
+  // Handle users page size change
+  const handleUsersPageSizeChange = (size: number) => {
+    setUsersPageSize(size)
+    setUsersCurrentPage(1)
+    fetchPaginatedUsers(1, size)
+  }
+
+  // Fetch users on component mount
+  useEffect(() => {
+    fetchPaginatedUsers()
+  }, [])
+
   const getRoleIcon = (role: UserRole) => {
     switch (role) {
       case "CEO":
@@ -246,22 +371,39 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
     )
   }
 
+  useEffect(() => {
+    fetchProductCatalog(1, pageSize, "")
+  }, [])
+
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-gray-900">User Management</h2>
-          <p className="text-gray-600">Manage system users and their permissions</p>
+    <div className="relative">
+      {/* Sticky Header */}
+      <div className="sticky top-0 z-50 bg-white border-b border-gray-200 shadow-sm">
+        <div className="px-4 py-4 sm:px-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-2xl font-bold text-gray-900">User Management</h2>
+              <p className="text-gray-600">Manage system users and their permissions</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Sticky Tabs */}
+        <div className="px-4 sm:px-6 pb-4">
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="users">User Management</TabsTrigger>
+            {/* <TabsTrigger value="catalog" onClick={fetchProductCatalog}>Product Catalog - Show to Customer</TabsTrigger> */}
+          </TabsList>
         </div>
       </div>
 
-      {/* Tabs */}
-      <Tabs defaultValue="users" className="w-full">
-        <TabsList className="grid w-full grid-cols-2">
-          <TabsTrigger value="users">User Management</TabsTrigger>
-          <TabsTrigger value="catalog" onClick={fetchProductCatalog}>Product Catalog - Show to Customer</TabsTrigger>
-        </TabsList>
+      {/* Main Content */}
+      <div className="px-4 sm:px-6 py-6">
+        <Tabs defaultValue="users" className="w-full">
+          {/* Hidden TabsList for functionality */}
+          <TabsList className="hidden">
+            <TabsTrigger value="users">User Management</TabsTrigger>
+          </TabsList>
 
         <TabsContent value="users" className="space-y-6">
           <div className="flex items-center justify-between">
@@ -489,10 +631,10 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
       {/* Users Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Users ({filteredUsers.length})</CardTitle>
+          <CardTitle>Users ({totalUsers})</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="border rounded-lg overflow-hidden">
+          <div className="border rounded-lg overflow-hidden max-h-96 overflow-y-auto">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -505,7 +647,23 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredUsers.map((user) => (
+                {loadingUsers ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-center py-8">
+                      <div className="flex items-center justify-center">
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        Loading users...
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ) : !Array.isArray(paginatedUsers) || paginatedUsers.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-center py-8 text-gray-500">
+                      No users found
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  paginatedUsers.map((user) => (
                   <TableRow key={user.id}>
                     <TableCell>
                       <div>
@@ -546,15 +704,20 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
                     </TableCell>
                     <TableCell>
                       <div className="text-sm">
-                        <div>{user.createdAt.toLocaleDateString()}</div>
-                        <div className="text-gray-500">by {user.createdBy}</div>
+                        <div>{formatDate(user.createdAt)}</div>
+                        <div className="text-gray-500">by {user.createdBy || "System"}</div>
                       </div>
                     </TableCell>
                     <TableCell>
                       {user.lastLogin ? (
                         <div className="text-sm">
-                          <div>{user.lastLogin.toLocaleDateString()}</div>
-                          <div className="text-gray-500">{user.lastLogin.toLocaleTimeString()}</div>
+                          <div>{formatDate(user.lastLogin)}</div>
+                          <div className="text-gray-500">
+                            {(() => {
+                              const dateTime = formatDateTime(user.lastLogin)
+                              return typeof dateTime === 'object' ? dateTime.time : ''
+                            })()}
+                          </div>
                         </div>
                       ) : (
                         <span className="text-gray-400">Never</span>
@@ -571,9 +734,65 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
                       </Button>
                     </TableCell>
                   </TableRow>
-                ))}
+                  ))
+                )}
               </TableBody>
             </Table>
+          </div>
+
+          {/* Pagination Controls */}
+          <div className="flex items-center justify-between mt-4">
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-gray-600">
+                Showing {((usersCurrentPage - 1) * usersPageSize) + 1} to {Math.min(usersCurrentPage * usersPageSize, totalUsers)} of {totalUsers} users
+              </span>
+            </div>
+
+            <div className="flex items-center gap-4">
+              {/* Page Size Selector */}
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-gray-600">Show:</span>
+                <Select
+                  value={usersPageSize.toString()}
+                  onValueChange={(value) => handleUsersPageSizeChange(Number(value))}
+                >
+                  <SelectTrigger className="w-20">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="5">5</SelectItem>
+                    <SelectItem value="10">10</SelectItem>
+                    <SelectItem value="20">20</SelectItem>
+                    <SelectItem value="50">50</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Page Navigation */}
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleUsersPageChange(usersCurrentPage - 1)}
+                  disabled={usersCurrentPage <= 1 || loadingUsers}
+                >
+                  Previous
+                </Button>
+
+                <span className="text-sm text-gray-600">
+                  Page {usersCurrentPage} of {usersTotalPages}
+                </span>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleUsersPageChange(usersCurrentPage + 1)}
+                  disabled={usersCurrentPage >= usersTotalPages || loadingUsers}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -677,12 +896,23 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
                     <Input
                       placeholder="Search products..."
                       value={productSearchTerm}
-                      onChange={(e) => setProductSearchTerm(e.target.value)}
+                      onChange={(e) => {
+                        setProductSearchTerm(e.target.value)
+                        // Debounce search or trigger on Enter
+                        if (e.target.value === "" || e.key === "Enter") {
+                          handleSearch(e.target.value)
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          handleSearch(productSearchTerm)
+                        }
+                      }}
                       className="pl-10"
                     />
                   </div>
                 </div>
-                <div className="w-full md:w-48">
+                <div>
                   <Select value={selectedCategory} onValueChange={setSelectedCategory}>
                     <SelectTrigger>
                       <SelectValue placeholder="Category" />
@@ -795,10 +1025,39 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
                   </p>
                 </div>
               )}
+
+              {/* Pagination Controls */}
+              <div className="flex items-center justify-between mt-4">
+                <div className="text-sm text-gray-600">
+                  Showing {((currentPage - 1) * pageSize) + 1} to {Math.min(currentPage * pageSize, totalProducts)} of {totalProducts} products
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button 
+                    variant="outline" 
+                    size="sm"
+                    onClick={() => handlePageChange(currentPage - 1)}
+                    disabled={currentPage <= 1}
+                  >
+                    Previous
+                  </Button>
+                  <span className="text-sm">
+                    Page {currentPage} of {totalPages}
+                  </span>
+                  <Button 
+                    variant="outline" 
+                    size="sm"
+                    onClick={() => handlePageChange(currentPage + 1)}
+                    disabled={currentPage >= totalPages}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
-      </Tabs>
+        </Tabs>
+      </div>
     </div>
   )
 }

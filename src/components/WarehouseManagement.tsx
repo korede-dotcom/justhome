@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import React, { useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -10,8 +10,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Switch } from "@/components/ui/switch"
-import { Warehouse, Plus, Edit, Users, MapPin, Calendar, User } from "lucide-react"
+import { Warehouse, Plus, Edit, Users, MapPin, Calendar, User, Search, ChevronLeft, ChevronRight, Loader2, Eye, Package } from "lucide-react"
 import { toast } from "sonner"
+import { api, getAuthHeaders } from "@/lib/api"
 import type { Warehouse as WarehouseType, User as UserType } from "@/pages/Dashboard"
 
 interface WarehouseManagementProps {
@@ -32,6 +33,15 @@ const WarehouseManagement = ({
   const [isAddWarehouseOpen, setIsAddWarehouseOpen] = useState(false)
   const [editingWarehouse, setEditingWarehouse] = useState<WarehouseType | null>(null)
   const [isEditWarehouseOpen, setIsEditWarehouseOpen] = useState(false)
+  const [searchTerm, setSearchTerm] = useState("")
+  const [searchLocal, setSearchLocal] = useState("")
+
+  // Products modal state
+  const [isProductsModalOpen, setIsProductsModalOpen] = useState(false)
+  const [selectedWarehouse, setSelectedWarehouse] = useState<WarehouseType | null>(null)
+  const [warehouseProducts, setWarehouseProducts] = useState<any[]>([])
+  const [loadingProducts, setLoadingProducts] = useState(false)
+  const [productSearchTerm, setProductSearchTerm] = useState("")
 
   const [newWarehouse, setNewWarehouse] = useState({
     name: "",
@@ -40,6 +50,49 @@ const WarehouseManagement = ({
     managerId: "",
     isActive: true,
   })
+
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
+  const [totalWarehouses, setTotalWarehouses] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
+  const [loadingWarehouses, setLoadingWarehouses] = useState(false)
+
+  // Debounce search
+  useEffect(() => {
+    const handle = setTimeout(() => {
+      if (searchTerm !== searchLocal) {
+        setSearchTerm(searchLocal)
+        setCurrentPage(1)
+      }
+    }, 400)
+    return () => clearTimeout(handle)
+  }, [searchLocal])
+
+  // Reset page when search changes
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchTerm])
+
+  // Filter warehouses based on search
+  const filteredWarehouses = warehouses.filter(warehouse => {
+    if (!searchTerm) return true
+    return warehouse.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+           warehouse.location.toLowerCase().includes(searchTerm.toLowerCase()) ||
+           warehouse.description?.toLowerCase().includes(searchTerm.toLowerCase())
+  })
+
+  // Paginate filtered warehouses
+  const paginatedWarehouses = filteredWarehouses.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  )
+
+  // Update totals when warehouses change
+  useEffect(() => {
+    setTotalWarehouses(filteredWarehouses.length)
+    setTotalPages(Math.max(1, Math.ceil(filteredWarehouses.length / pageSize)))
+  }, [filteredWarehouses, pageSize])
 
   const availableManagers = users.filter((user) => ["Admin", "Warehousekeeper"].includes(user.role) && user.isActive)
 
@@ -84,6 +137,42 @@ const WarehouseManagement = ({
   const handleToggleWarehouseStatus = (warehouseId: string, isActive: boolean) => {
     onUpdateWarehouse(warehouseId, { isActive })
     toast.success(`Warehouse ${isActive ? "activated" : "deactivated"} successfully`)
+  }
+
+  // Warehouse products functions
+  const handleViewProducts = async (warehouse: WarehouseType) => {
+    setSelectedWarehouse(warehouse)
+    setIsProductsModalOpen(true)
+    setProductSearchTerm("")
+    await fetchWarehouseProducts(warehouse.id)
+  }
+
+  const fetchWarehouseProducts = async (warehouseId: string) => {
+    try {
+      setLoadingProducts(true)
+      const res = await fetch(`${api.warehouses.products.byWarehouse(warehouseId)}?all=true`, {
+        method: "GET",
+        headers: getAuthHeaders(),
+      })
+
+      if (!res.ok) {
+        throw new Error("Failed to fetch warehouse products")
+      }
+
+      const response = await res.json()
+      if (response.status && response.data) {
+        const products = Array.isArray(response.data) ? response.data : []
+        setWarehouseProducts(products)
+      } else {
+        setWarehouseProducts([])
+      }
+    } catch (err: any) {
+      console.error("Error fetching warehouse products:", err)
+      toast.error(err.message || "Failed to fetch warehouse products")
+      setWarehouseProducts([])
+    } finally {
+      setLoadingProducts(false)
+    }
   }
 
   const getWarehouseStats = (warehouseId: string) => {
@@ -228,10 +317,31 @@ const WarehouseManagement = ({
         </Card>
       </div>
 
+      {/* Search */}
+      <Card>
+        <CardContent className="p-4">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+            <Input
+              placeholder="Search warehouses..."
+              value={searchLocal}
+              onChange={(e) => setSearchLocal(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  setSearchTerm(searchLocal)
+                  setCurrentPage(1)
+                }
+              }}
+              className="pl-10"
+            />
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Warehouses Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Warehouses ({warehouses.length})</CardTitle>
+          <CardTitle>Warehouses ({totalWarehouses || warehouses.length})</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="border rounded-lg overflow-hidden">
@@ -247,74 +357,173 @@ const WarehouseManagement = ({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {warehouses.map((warehouse) => {
-                  const stats = getWarehouseStats(warehouse.id)
-                  const manager = warehouse.managerId ? users.find((u) => u.id === warehouse.managerId) : null
+                {loadingWarehouses ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-center py-8">
+                      <div className="flex items-center justify-center">
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        Loading warehouses...
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ) : paginatedWarehouses.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-center py-8 text-gray-500">
+                      {searchTerm ? "No warehouses found matching your search" : "No warehouses found"}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  paginatedWarehouses.map((warehouse) => {
+                    const stats = getWarehouseStats(warehouse.id)
+                    const manager = warehouse.managerId ? users.find((u) => u.id === warehouse.managerId) : null
 
-                  return (
-                    <TableRow key={warehouse.id}>
-                      <TableCell>
-                        <div>
-                          <div className="font-medium flex items-center gap-2">
-                            <Warehouse className="h-4 w-4 text-teal-500" />
-                            {warehouse.name}
-                          </div>
-                          <div className="text-sm text-gray-500 flex items-center gap-1">
-                            <MapPin className="h-3 w-3" />
-                            {warehouse.location}
-                          </div>
-                          {warehouse.description && (
-                            <div className="text-xs text-gray-400 mt-1">{warehouse.description}</div>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {manager ? (
+                    return (
+                      <TableRow key={warehouse.id}>
+                        <TableCell>
                           <div>
-                            <div className="font-medium">{manager.fullName}</div>
-                            <div className="text-sm text-gray-500">{manager.role}</div>
+                            <div className="font-medium flex items-center gap-2">
+                              <Warehouse className="h-4 w-4 text-teal-500" />
+                              {warehouse.name}
+                            </div>
+                            <div className="text-sm text-gray-500 flex items-center gap-1">
+                              <MapPin className="h-3 w-3" />
+                              {warehouse.location}
+                            </div>
+                            {warehouse.description && (
+                              <div className="text-xs text-gray-400 mt-1">{warehouse.description}</div>
+                            )}
                           </div>
-                        ) : (
-                          <span className="text-gray-400">No Manager</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <div className="space-y-1">
-                          <div className="text-sm font-medium">Total: {stats.totalUsers}</div>
-                          <div className="text-xs text-gray-500">Warehousekeepers: {stats.warehousekeepers}</div>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <Switch
-                            checked={warehouse.isActive}
-                            onCheckedChange={(checked) => handleToggleWarehouseStatus(warehouse.id, checked)}
-                          />
-                          <span className={warehouse.isActive ? "text-green-600" : "text-red-600"}>
-                            {warehouse.isActive ? "Active" : "Inactive"}
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="text-sm">
-                          <div className="flex items-center gap-1">
-                            <Calendar className="h-3 w-3" />
-                            {warehouse.createdAt.toLocaleDateString()}
+                        </TableCell>
+                        <TableCell>
+                          {manager ? (
+                            <div>
+                              <div className="font-medium">{manager.fullName}</div>
+                              <div className="text-sm text-gray-500">{manager.role}</div>
+                            </div>
+                          ) : (
+                            <span className="text-gray-400">No Manager</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <div className="space-y-1">
+                            <div className="text-sm font-medium">Total: {stats.totalUsers}</div>
+                            <div className="text-xs text-gray-500">Warehousekeepers: {stats.warehousekeepers}</div>
                           </div>
-                          <div className="text-gray-500">by {warehouse.createdBy}</div>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Button variant="ghost" size="sm" onClick={() => handleEditWarehouse(warehouse)}>
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <Switch
+                              checked={warehouse.isActive}
+                              onCheckedChange={(checked) => handleToggleWarehouseStatus(warehouse.id, checked)}
+                            />
+                            <span className={warehouse.isActive ? "text-green-600" : "text-red-600"}>
+                              {warehouse.isActive ? "Active" : "Inactive"}
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="text-sm">
+                            <div className="flex items-center gap-1">
+                              <Calendar className="h-3 w-3" />
+                              {warehouse.createdAt.toLocaleDateString()}
+                            </div>
+                            <div className="text-gray-500">by {warehouse.createdBy}</div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleViewProducts(warehouse)}
+                              title="View Products"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleEditWarehouse(warehouse)}
+                              title="Edit Warehouse"
+                            >
+                              <Edit className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })
+                )}
               </TableBody>
             </Table>
           </div>
+
+          {/* Pagination Controls */}
+          {totalWarehouses > 0 && (
+            <div className="mt-4 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
+              <div className="flex items-center gap-2 text-sm text-gray-600">
+                <span>Showing {((currentPage - 1) * pageSize) + 1} to {Math.min(currentPage * pageSize, totalWarehouses)} of {totalWarehouses} warehouses</span>
+              </div>
+              
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-gray-600">Rows per page:</span>
+                  <Select value={pageSize.toString()} onValueChange={(value) => {
+                    setPageSize(parseInt(value))
+                    setCurrentPage(1)
+                  }}>
+                    <SelectTrigger className="w-20">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="5">5</SelectItem>
+                      <SelectItem value="10">10</SelectItem>
+                      <SelectItem value="20">20</SelectItem>
+                      <SelectItem value="50">50</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                    disabled={currentPage === 1 || loadingWarehouses}
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </Button>
+                  
+                  <div className="flex items-center gap-1">
+                    {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                      const page = i + 1
+                      return (
+                        <Button
+                          key={page}
+                          variant={currentPage === page ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => setCurrentPage(page)}
+                          disabled={loadingWarehouses}
+                          className="w-8 h-8 p-0"
+                        >
+                          {page}
+                        </Button>
+                      )
+                    })}
+                  </div>
+                  
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                    disabled={currentPage === totalPages || loadingWarehouses}
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -392,6 +601,118 @@ const WarehouseManagement = ({
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Warehouse Products Modal */}
+      <Dialog open={isProductsModalOpen} onOpenChange={setIsProductsModalOpen}>
+        <DialogContent className="max-w-6xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Package className="h-5 w-5 text-blue-600" />
+              Products in {selectedWarehouse?.name}
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            {/* Search */}
+            <div className="relative">
+              <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+              <Input
+                placeholder="Search products..."
+                value={productSearchTerm}
+                onChange={(e) => setProductSearchTerm(e.target.value)}
+                className="pl-10"
+              />
+            </div>
+
+            {/* Products Table */}
+            <div className="border rounded-lg overflow-hidden max-h-96 overflow-y-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Product</TableHead>
+                    <TableHead>Category</TableHead>
+                    <TableHead>Price</TableHead>
+                    <TableHead>Total Stock</TableHead>
+                    <TableHead>Available</TableHead>
+                    <TableHead>Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {loadingProducts ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className="text-center py-8">
+                        <div className="flex items-center justify-center">
+                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                          Loading products...
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ) : warehouseProducts.filter(product =>
+                    product.product?.name?.toLowerCase().includes(productSearchTerm.toLowerCase()) ||
+                    product.product?.category?.toLowerCase().includes(productSearchTerm.toLowerCase())
+                  ).length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className="text-center py-8 text-gray-500">
+                        {productSearchTerm ? "No products found matching your search" : "No products found in this warehouse"}
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    warehouseProducts
+                      .filter(product =>
+                        product.product?.name?.toLowerCase().includes(productSearchTerm.toLowerCase()) ||
+                        product.product?.category?.toLowerCase().includes(productSearchTerm.toLowerCase())
+                      )
+                      .map((item) => (
+                        <TableRow key={`${item.warehouseId}-${item.productId}`}>
+                          <TableCell>
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={item.product?.image || "/logo.png"}
+                                alt={item.product?.name || "Product"}
+                                className="w-10 h-10 object-cover rounded"
+                                onError={(e) => {
+                                  e.currentTarget.onerror = null
+                                  e.currentTarget.src = "/logo.png"
+                                }}
+                              />
+                              <div>
+                                <div className="font-medium">{item.product?.name || "Unknown Product"}</div>
+                                <div className="text-sm text-gray-500">{item.product?.description || ""}</div>
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline">{item.product?.category || "No Category"}</Badge>
+                          </TableCell>
+                          <TableCell className="font-medium text-green-600">
+                            ₦{item.product?.price?.toLocaleString() || "0"}
+                          </TableCell>
+                          <TableCell className="font-medium">{item.quantity?.toLocaleString() || "0"}</TableCell>
+                          <TableCell className="text-teal-600 font-medium">
+                            {item.availableQuantity?.toLocaleString() || "0"}
+                          </TableCell>
+                          <TableCell>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                // TODO: Implement assign to shop functionality
+                                toast.info("Assign to shop functionality coming soon")
+                              }}
+                              disabled={!item.availableQuantity || item.availableQuantity <= 0}
+                            >
+                              Assign to Shop
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

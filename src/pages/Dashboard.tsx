@@ -191,6 +191,33 @@ export interface ShopProduct {
   actualRevenue: number
 }
 
+export interface DashboardStats {
+  totalProducts: number
+  categories: number
+  totalStock: number
+  warehouses: number
+  totalAssignments: number
+  activeShops: number
+  activeAssignments: number
+  totalRevenue: number
+  totalCollected: number
+  partialPayments: number
+  outstandingPayments: number
+  totalOrders: number
+  completedOrders: number
+  pendingPayment: number
+  readyForPickup: number
+  orderStatusBreakdown: {
+    pending_payment: number
+    partial_payment: number
+    paid: number
+    assigned_packager: number
+    packaged: number
+    picked_up: number
+    delivered: number
+  }
+}
+
 const Dashboard = () => {
   const [users, setUsers] = useState<User[]>([
     {
@@ -287,10 +314,39 @@ const Dashboard = () => {
       setLoading(false)
     }
   }
-  const fetchActivityLogs = async () => {
+  const fetchActivityLogs = async (
+    page = 1,
+    size = activitiesPageSize,
+    search = "",
+    userFilter = "all",
+    actionFilter = "all",
+    dateFilter = "all"
+  ) => {
     try {
-      const endpoint = `${api.activities.list}?limit=50`
+      setActivitiesLoading(true)
+
+      // Build query parameters for pagination and search
+      const params = new URLSearchParams({
+        page: page.toString(),
+        size: size.toString(),
+      })
+
+      if (search.trim()) {
+        params.append('search', search.trim())
+      }
+      if (userFilter !== 'all') {
+        params.append('userId', userFilter)
+      }
+      if (actionFilter !== 'all') {
+        params.append('action', actionFilter)
+      }
+      if (dateFilter !== 'all') {
+        params.append('dateFilter', dateFilter)
+      }
+
+      const endpoint = `${api.activities.list}?${params.toString()}`
       console.log("Fetching activities from:", endpoint)
+
       const res = await fetch(endpoint, {
         method: "GET",
         headers: getAuthHeaders(),
@@ -306,18 +362,30 @@ const Dashboard = () => {
 
       // Handle response structure based on your API documentation
       let logsData = []
+      let totalCount = 0
+      let totalPages = 1
+
       if (Array.isArray(json)) {
         // Direct array response as per your API: [...]
         logsData = json
+        totalCount = json.length
+        totalPages = Math.max(1, Math.ceil(totalCount / size))
       } else if (json.status && json.data) {
-        // Standard API response: { status: true, data: [...] }
-        logsData = json.data
+        // Standard API response: { status: true, data: {...} }
+        const container = json.data
+        logsData = container.logs || container.activities || container.data || container
+        totalCount = container.total ?? container.count ?? logsData.length
+        totalPages = container.totalPages ?? Math.max(1, Math.ceil(totalCount / size))
       } else if (json.activities) {
         // Nested response: { activities: [...] }
         logsData = json.activities
+        totalCount = json.total ?? json.count ?? logsData.length
+        totalPages = json.totalPages ?? Math.max(1, Math.ceil(totalCount / size))
       } else {
         console.warn("Unexpected response structure:", json)
         logsData = []
+        totalCount = 0
+        totalPages = 1
       }
 
       console.log("Processing logs data:", logsData)
@@ -332,17 +400,20 @@ const Dashboard = () => {
 
       console.log("Parsed logs:", parsedLogs)
       setActivityLogs(parsedLogs)
+      setActivitiesTotalCount(totalCount)
+      setActivitiesTotalPages(totalPages)
+      setActivitiesCurrentPage(page)
 
       if (parsedLogs.length === 0) {
         toast.info("No activity logs found")
       } else {
-        toast.success(`Loaded ${parsedLogs.length} activity logs`)
+        toast.success(`Loaded ${parsedLogs.length} activity logs (page ${page} of ${totalPages})`)
       }
     } catch (err: any) {
       console.error("Error fetching activities:", err)
       toast.error(err.message || "Failed to fetch activity logs")
     } finally {
-      setLoading(false)
+      setActivitiesLoading(false)
     }
   }
 
@@ -429,9 +500,27 @@ const Dashboard = () => {
 
   useEffect(() => {
     fetchUsers()
-    fetchActivityLogs()
+    fetchActivityLogs(1, activitiesPageSize, "", "all", "all", "all")
     fetchShops()
     fetchWarehouses()
+    fetchDashboardStats()
+
+    // Add event listener for refresh orders (fallback)
+    const handleRefreshOrders = () => {
+      console.log('Received refreshOrders event, refreshing...')
+      fetchOrders(ordersCurrentPage, ordersPageSize, ordersSearchTerm)
+    }
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('refreshOrders', handleRefreshOrders)
+    }
+
+    // Cleanup
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('refreshOrders', handleRefreshOrders)
+      }
+    }
   }, [])
   const [currentRole, setCurrentRole] = useState<UserRole>(() => {
     const storedUser = localStorage.getItem("currentUser")
@@ -464,63 +553,202 @@ const Dashboard = () => {
 
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([])
 
+  // Activities pagination state
+  const [activitiesLoading, setActivitiesLoading] = useState(false)
+  const [activitiesSearchTerm, setActivitiesSearchTerm] = useState("")
+  const [activitiesUserFilter, setActivitiesUserFilter] = useState("all")
+  const [activitiesActionFilter, setActivitiesActionFilter] = useState("all")
+  const [activitiesDateFilter, setActivitiesDateFilter] = useState("all")
+  const [activitiesCurrentPage, setActivitiesCurrentPage] = useState(1)
+  const [activitiesPageSize, setActivitiesPageSize] = useState(20)
+  const [activitiesTotalPages, setActivitiesTotalPages] = useState(1)
+  const [activitiesTotalCount, setActivitiesTotalCount] = useState(0)
+
   const [orders, setOrders] = useState<Order[]>([])
+  const [dashboardStats, setDashboardStats] = useState<DashboardStats | null>(null)
+  
+  // Orders pagination state
+  const [ordersLoading, setOrdersLoading] = useState(false)
+  const [ordersSearchTerm, setOrdersSearchTerm] = useState("")
+  const [ordersCurrentPage, setOrdersCurrentPage] = useState(1)
+  const [ordersPageSize, setOrdersPageSize] = useState(20)
+  const [ordersTotalPages, setOrdersTotalPages] = useState(1)
+  const [ordersTotalCount, setOrdersTotalCount] = useState(0)
 
-  useEffect(() => {
-    const fetchOrders = async () => {
-      try {
-        const res = await fetch(api.orders.list, {
-          method: "GET",
-          headers: getAuthHeaders(),
-        }) // adjust to proxy if needed
-        const data = await res.json()
+  const fetchDashboardStats = async () => {
+    try {
+      const res = await fetch(api.warehouses.dashboard, {
+        method: "GET",
+        headers: getAuthHeaders(),
+      })
 
-        if (!data.status) {
-          toast.error(data.message || "Failed to fetch orders")
-          return
-        }
-
-        const ordersWithQuantities = data.data.map((order: any) => {
-          return {
-            ...order,
-            products: order?.OrderItem?.map((item: any) => ({
-              ...item.product,
-              quantity: item.quantity,
-            })) || [],
-            // ✅ Ensure all required fields are present with defaults
-            paidAmount: order.paidAmount || 0,
-            balanceAmount: order.balanceAmount || (order.totalAmount - (order.paidAmount || 0)),
-            paymentHistory: order.paymentHistory || [],
-            minimumPaymentPercentage: order.minimumPaymentPercentage || 70,
-            canProceedWithPartial: order.canProceedWithPartial !== false, // Default to true
-            // ✅ Workflow timestamps
-            paymentConfirmedAt: order.paymentConfirmedAt ? new Date(order.paymentConfirmedAt) : undefined,
-            assignedToPackagerAt: order.assignedToPackagerAt ? new Date(order.assignedToPackagerAt) : undefined,
-            packagingStartedAt: order.packagingStartedAt ? new Date(order.packagingStartedAt) : undefined,
-            packagedAt: order.packagedAt ? new Date(order.packagedAt) : undefined,
-            assignedToDeliveryAt: order.assignedToDeliveryAt ? new Date(order.assignedToDeliveryAt) : undefined,
-            outForDeliveryAt: order.outForDeliveryAt ? new Date(order.outForDeliveryAt) : undefined,
-            deliveredAt: order.deliveredAt ? new Date(order.deliveredAt) : undefined,
-            completedAt: order.completedAt ? new Date(order.completedAt) : undefined,
-            createdAt: new Date(order.createdAt),
-            updatedAt: new Date(order.updatedAt),
-          }
-        })
-
-        setOrders(ordersWithQuantities)
-        toast.success(`Orders fetched successfully (${ordersWithQuantities.length} orders)`)
-        console.log("🚀 Orders With Quantities:", ordersWithQuantities)
-        console.log("📊 Order statuses:", ordersWithQuantities.map(o => ({ id: o.receiptId, status: o.status, paymentStatus: o.paymentStatus })))
-      } catch (err) {
-        toast.error("Failed to fetch orders")
-        console.error(err)
+      if (!res.ok) {
+        throw new Error("Failed to fetch dashboard statistics")
       }
-    }
 
-    fetchOrders()
+      const response = await res.json()
+      
+      // Handle the API response structure: { status, message, data }
+      if (response.status && response.data) {
+        setDashboardStats(response.data)
+      } else {
+        // If no nested data structure, use the response directly
+        setDashboardStats(response)
+      }
+    } catch (err: any) {
+      console.error("Error fetching dashboard stats:", err)
+      // Don't show error toast for dashboard stats as it's not critical
+    }
+  }
+
+  const fetchOrders = async (page = 1, size = ordersPageSize, search = "") => {
+    try {
+      setOrdersLoading(true)
+      
+      // Build query parameters for pagination and search
+      const params = new URLSearchParams({
+        page: page.toString(),
+        size: size.toString(),
+      })
+      
+      if (search.trim()) {
+        params.append('search', search.trim())
+      }
+
+      const res = await fetch(`${api.orders.list}?${params}`, {
+        method: "GET",
+        headers: getAuthHeaders(),
+      })
+      
+      const data = await res.json()
+
+      if (!data.status) {
+        toast.error(data.message || "Failed to fetch orders")
+        return
+      }
+
+      // Handle different response structures
+      let ordersData = data.data
+      let totalCount = data.total || data.data?.length || 0
+      let totalPages = data.totalPages || Math.ceil(totalCount / size)
+
+      // If data is nested, extract it
+      if (data.data && data.data.data) {
+        ordersData = data.data.data
+        totalCount = data.data.total || totalCount
+        totalPages = data.data.totalPages || totalPages
+      }
+
+      const ordersWithQuantities = ordersData.map((order: any) => {
+        return {
+          ...order,
+          products: order?.OrderItem?.map((item: any) => ({
+            ...item.product,
+            quantity: item.quantity,
+          })) || [],
+          // ✅ Ensure all required fields are present with defaults
+          paidAmount: order.paidAmount || 0,
+          balanceAmount: order.balanceAmount || (order.totalAmount - (order.paidAmount || 0)),
+          paymentHistory: order.paymentHistory || [],
+          minimumPaymentPercentage: order.minimumPaymentPercentage || 70,
+          canProceedWithPartial: order.canProceedWithPartial !== false, // Default to true
+          // ✅ Workflow timestamps
+          paymentConfirmedAt: order.paymentConfirmedAt ? new Date(order.paymentConfirmedAt) : undefined,
+          assignedToPackagerAt: order.assignedToPackagerAt ? new Date(order.assignedToPackagerAt) : undefined,
+          packagingStartedAt: order.packagingStartedAt ? new Date(order.packagingStartedAt) : undefined,
+          packagedAt: order.packagedAt ? new Date(order.packagedAt) : undefined,
+          assignedToDeliveryAt: order.assignedToDeliveryAt ? new Date(order.assignedToDeliveryAt) : undefined,
+          outForDeliveryAt: order.outForDeliveryAt ? new Date(order.outForDeliveryAt) : undefined,
+          deliveredAt: order.deliveredAt ? new Date(order.deliveredAt) : undefined,
+          completedAt: order.completedAt ? new Date(order.completedAt) : undefined,
+          createdAt: new Date(order.createdAt),
+          updatedAt: new Date(order.updatedAt),
+        }
+      })
+
+      setOrders(ordersWithQuantities)
+      setOrdersTotalCount(totalCount)
+      setOrdersTotalPages(totalPages)
+      setOrdersCurrentPage(page)
+      
+      console.log("🚀 Orders With Quantities:", ordersWithQuantities)
+      console.log("📊 Order statuses:", ordersWithQuantities.map(o => ({ id: o.receiptId, status: o.status, paymentStatus: o.paymentStatus })))
+    } catch (err) {
+      toast.error("Failed to fetch orders")
+      console.error(err)
+    } finally {
+      setOrdersLoading(false)
+    }
+  }
+
+  // Debounced search effect
+  useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      fetchOrders(1, ordersPageSize, ordersSearchTerm)
+    }, 500)
+
+    return () => clearTimeout(timeoutId)
+  }, [ordersSearchTerm, ordersPageSize])
+
+  // Initial fetch
+  useEffect(() => {
+    fetchOrders(1, ordersPageSize, "")
   }, [])
 
   const [pendingChanges, setPendingChanges] = useState<PendingChange[]>([])
+
+  // Orders pagination handlers
+  const handleOrdersSearchChange = (value: string) => {
+    setOrdersSearchTerm(value)
+    setOrdersCurrentPage(1)
+  }
+
+  const handleOrdersPageChange = (page: number) => {
+    fetchOrders(page, ordersPageSize, ordersSearchTerm)
+  }
+
+  const handleOrdersPageSizeChange = (size: number) => {
+    setOrdersPageSize(size)
+    setOrdersCurrentPage(1)
+  }
+
+  // Activities pagination handlers
+  const handleActivitiesSearchChange = (search: string) => {
+    setActivitiesSearchTerm(search)
+    setActivitiesCurrentPage(1)
+    // Debounce the API call
+    setTimeout(() => {
+      fetchActivityLogs(1, activitiesPageSize, search, activitiesUserFilter, activitiesActionFilter, activitiesDateFilter)
+    }, 500)
+  }
+
+  const handleActivitiesUserFilterChange = (userId: string) => {
+    setActivitiesUserFilter(userId)
+    setActivitiesCurrentPage(1)
+    fetchActivityLogs(1, activitiesPageSize, activitiesSearchTerm, userId, activitiesActionFilter, activitiesDateFilter)
+  }
+
+  const handleActivitiesActionFilterChange = (action: string) => {
+    setActivitiesActionFilter(action)
+    setActivitiesCurrentPage(1)
+    fetchActivityLogs(1, activitiesPageSize, activitiesSearchTerm, activitiesUserFilter, action, activitiesDateFilter)
+  }
+
+  const handleActivitiesDateFilterChange = (dateFilter: string) => {
+    setActivitiesDateFilter(dateFilter)
+    setActivitiesCurrentPage(1)
+    fetchActivityLogs(1, activitiesPageSize, activitiesSearchTerm, activitiesUserFilter, activitiesActionFilter, dateFilter)
+  }
+
+  const handleActivitiesPageChange = (page: number) => {
+    fetchActivityLogs(page, activitiesPageSize, activitiesSearchTerm, activitiesUserFilter, activitiesActionFilter, activitiesDateFilter)
+  }
+
+  const handleActivitiesPageSizeChange = (size: number) => {
+    setActivitiesPageSize(size)
+    setActivitiesCurrentPage(1)
+    fetchActivityLogs(1, size, activitiesSearchTerm, activitiesUserFilter, activitiesActionFilter, activitiesDateFilter)
+  }
 
   // const logActivity = (action: string, details: string) => {
   //   const newLog: ActivityLog = {
@@ -1060,7 +1288,7 @@ const Dashboard = () => {
       case "Attendee":
         return <AttendeeInterface onOrderSubmit={addOrder} orders={orders} currentUser={currentUser} />
       case "Receptionist":
-        return <ReceptionistInterface orders={orders} onUpdateOrder={updateOrder} currentUser={currentUser} users={users} />
+        return <ReceptionistInterface orders={orders} onUpdateOrder={updateOrder} currentUser={currentUser} users={users} onRefreshOrders={() => fetchOrders(ordersCurrentPage, ordersPageSize, ordersSearchTerm)} />
       case "Packager":
         return <PackagerInterface orders={orders} onUpdateOrder={updateOrder} />
       case "Storekeeper":
@@ -1090,6 +1318,16 @@ const Dashboard = () => {
                 onApprovePendingChange={approvePendingChange}
                 onRejectPendingChange={rejectPendingChange}
                 onLogActivity={logActivity}
+                dashboardStats={dashboardStats}
+                ordersLoading={ordersLoading}
+                ordersSearchTerm={ordersSearchTerm}
+                ordersCurrentPage={ordersCurrentPage}
+                ordersPageSize={ordersPageSize}
+                ordersTotalPages={ordersTotalPages}
+                ordersTotalCount={ordersTotalCount}
+                onOrdersSearchChange={handleOrdersSearchChange}
+                onOrdersPageChange={handleOrdersPageChange}
+                onOrdersPageSizeChange={handleOrdersPageSizeChange}
               />
             </TabsContent>
 
@@ -1128,8 +1366,19 @@ const Dashboard = () => {
               <ActivityLogs
                 logs={activityLogs}
                 users={users}
-                onRefresh={fetchActivityLogs}
+                onRefresh={() => fetchActivityLogs(1, activitiesPageSize, activitiesSearchTerm, activitiesUserFilter, activitiesActionFilter, activitiesDateFilter)}
                 onAddSample={addSampleActivities}
+                loading={activitiesLoading}
+                totalLogs={activitiesTotalCount}
+                currentPage={activitiesCurrentPage}
+                pageSize={activitiesPageSize}
+                totalPages={activitiesTotalPages}
+                onPageChange={handleActivitiesPageChange}
+                onPageSizeChange={handleActivitiesPageSizeChange}
+                onSearchChange={handleActivitiesSearchChange}
+                onUserFilterChange={handleActivitiesUserFilterChange}
+                onActionFilterChange={handleActivitiesActionFilterChange}
+                onDateFilterChange={handleActivitiesDateFilterChange}
               />
             </TabsContent>
 
@@ -1147,7 +1396,7 @@ const Dashboard = () => {
             currentUser={currentUser}
             pendingChanges={pendingChanges}
             onApprovePendingChange={approvePendingChange}
-            onRejectPendingChange={rejectPendingChange}
+            onRejectPendingChange={rejectPendingChange} 
             onLogActivity={logActivity}
           />
         )
@@ -1166,7 +1415,9 @@ const Dashboard = () => {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-xs lg:text-sm text-gray-600">Total Orders</p>
-                  <p className="text-xl lg:text-2xl font-bold text-blue-600">{orders.length}</p>
+                  <p className="text-xl lg:text-2xl font-bold text-blue-600">
+                    {dashboardStats?.totalOrders || orders.length}
+                  </p>
                 </div>
                 <ShoppingCart className="h-6 w-6 lg:h-8 lg:w-8 text-blue-500" />
               </div>
@@ -1179,7 +1430,7 @@ const Dashboard = () => {
                 <div>
                   <p className="text-xs lg:text-sm text-gray-600">Pending Payment</p>
                   <p className="text-xl lg:text-2xl font-bold text-yellow-600">
-                    {orders.filter((o) => o.status === "pending_payment").length}
+                    {dashboardStats?.pendingPayment || orders.filter((o) => o.status === "pending_payment").length}
                   </p>
                 </div>
                 <Clock className="h-6 w-6 lg:h-8 lg:w-8 text-yellow-500" />
@@ -1193,7 +1444,7 @@ const Dashboard = () => {
                 <div>
                   <p className="text-xs lg:text-sm text-gray-600">Ready for Pickup</p>
                   <p className="text-xl lg:text-2xl font-bold text-orange-600">
-                    {orders.filter((o) => o.status === "packaged").length}
+                    {dashboardStats?.readyForPickup || orders.filter((o) => o.status === "packaged").length}
                   </p>
                 </div>
                 <Package className="h-6 w-6 lg:h-8 lg:w-8 text-orange-500" />
@@ -1207,7 +1458,7 @@ const Dashboard = () => {
                 <div>
                   <p className="text-xs lg:text-sm text-gray-600">Completed</p>
                   <p className="text-xl lg:text-2xl font-bold text-green-600">
-                    {orders.filter((o) => o.status === "delivered").length}
+                    {dashboardStats?.completedOrders || orders.filter((o) => o.status === "delivered").length}
                   </p>
                 </div>
                 <CheckCircle className="h-6 w-6 lg:h-8 lg:w-8 text-green-500" />
@@ -1216,8 +1467,8 @@ const Dashboard = () => {
           </Card>
         </div>
 
-        {/* Role-Specific Interface */}
-        <div className="bg-white rounded-lg shadow-lg p-3 sm:p-4 lg:p-6 overflow-x-hidden">{renderRoleInterface()}</div>
+        {/* Role-Specific Interface h-[calc(100vh-8px)] */}
+        <div className="bg-white rounded-lg shadow-lg p-3 sm:p-4 lg:p-6 overflow-x-hidden  overflow-y-auto">{renderRoleInterface()}</div>
       </div>
     </div>
   )

@@ -85,6 +85,10 @@ const StorekeeperInterface = ({ orders, onUpdateOrder, currentUser }: Storekeepe
   const [viewMode, setViewMode] = useState<"table" | "cards">("table")
   const [selectedCategory, setSelectedCategory] = useState<string>("all")
   const [selectedWarehouse, setSelectedWarehouse] = useState<string>("all")
+  
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
 
 
   // Filter orders - show ALL orders for the shop, but delivery actions only for paid orders
@@ -108,12 +112,28 @@ const StorekeeperInterface = ({ orders, onUpdateOrder, currentUser }: Storekeepe
     order.customerPhone?.toLowerCase().includes(searchTerm.toLowerCase())
   )
 
+  // Pagination logic
+  const totalPages = Math.ceil(filteredOrders.length / pageSize)
+  const startIndex = (currentPage - 1) * pageSize
+  const endIndex = startIndex + pageSize
+  const currentOrders = filteredOrders.slice(startIndex, endIndex)
+
+  // Reset to first page when search changes
+  const handleSearchChange = (value: string) => {
+    setSearchTerm(value)
+    setCurrentPage(1)
+  }
+
+  const handlePageChange = (page: number) => {
+    setCurrentPage(Math.max(1, Math.min(page, totalPages)))
+  }
+
   // Get unique categories and warehouses for filtering
-  const categories = ["all", ...Array.from(new Set(assignedProducts.map(p => p.category || 'Uncategorized')))]
-  const warehouses = ["all", ...Array.from(new Set(assignedProducts.map(p => p.assignmentWarehouse?.name || 'Unknown')))]
+  const categories = ["all", ...Array.from(new Set((assignedProducts || []).map(p => p.category || 'Uncategorized')))]
+  const warehouses = ["all", ...Array.from(new Set((assignedProducts || []).map(p => p.assignmentWarehouse?.name || 'Unknown')))]
 
   // Filter products by search term, category, and warehouse
-  const filteredProducts = assignedProducts.filter(product => {
+  const filteredProducts = (assignedProducts || []).filter(product => {
     const matchesSearch =
       product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       product.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -155,7 +175,9 @@ const StorekeeperInterface = ({ orders, onUpdateOrder, currentUser }: Storekeepe
 
       const data = await response.json()
       if (data.status && data.data) {
-        setAssignedProducts(data.data)
+        setAssignedProducts(Array.isArray(data.data) ? data.data : [])
+      } else {
+        setAssignedProducts([])
       }
     } catch (error: any) {
       console.error("Error fetching products:", error)
@@ -605,14 +627,14 @@ Timestamp: ${new Date().toLocaleString()}
                       <TableHead>Phone</TableHead>
                       <TableHead>Amount</TableHead>
                       <TableHead>Payment Status</TableHead>
+                      <TableHead>Payment Method</TableHead>
                       <TableHead>Packager</TableHead>
                       <TableHead>Order Status</TableHead>
-
                       <TableHead>Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredOrders.map((order) => {
+                    {currentOrders.map((order) => {
                       const statusInfo = getStatusInfo(order.status)
                       const StatusIcon = statusInfo.icon
 
@@ -632,6 +654,15 @@ Timestamp: ${new Date().toLocaleString()}
                             }>
                               {order.paymentStatus.toUpperCase()}
                             </Badge>
+                          </TableCell>
+                          <TableCell>
+                            {order.paymentMethod ? (
+                              <Badge variant="outline" className="capitalize">
+                                {order.paymentMethod.replace("_", " ")}
+                              </Badge>
+                            ) : (
+                              <span className="text-muted-foreground text-sm">N/A</span>
+                            )}
                           </TableCell>
                           <TableCell>
                             {order.packager ? (
@@ -765,6 +796,84 @@ Timestamp: ${new Date().toLocaleString()}
                   </TableBody>
                 </Table>
               </div>
+
+              {/* Pagination Controls */}
+              {filteredOrders.length > 0 && (
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mt-4 pt-4 border-t">
+                  {/* Page Size Selector */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-gray-600">Show:</span>
+                    <Select value={pageSize.toString()} onValueChange={(value) => {
+                      setPageSize(parseInt(value))
+                      setCurrentPage(1)
+                    }}>
+                      <SelectTrigger className="w-20">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="5">5</SelectItem>
+                        <SelectItem value="10">10</SelectItem>
+                        <SelectItem value="20">20</SelectItem>
+                        <SelectItem value="50">50</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <span className="text-sm text-gray-600">per page</span>
+                  </div>
+
+                  {/* Pagination Info */}
+                  <div className="text-sm text-gray-600">
+                    Showing {currentOrders.length} of {filteredOrders.length} orders (Page {currentPage} of {totalPages})
+                  </div>
+
+                  {/* Pagination Buttons */}
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handlePageChange(currentPage - 1)}
+                      disabled={currentPage === 1}
+                    >
+                      Previous
+                    </Button>
+
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                        let pageNum: number
+                        if (totalPages <= 5) {
+                          pageNum = i + 1
+                        } else if (currentPage <= 3) {
+                          pageNum = i + 1
+                        } else if (currentPage >= totalPages - 2) {
+                          pageNum = totalPages - 4 + i
+                        } else {
+                          pageNum = currentPage - 2 + i
+                        }
+
+                        return (
+                          <Button
+                            key={pageNum}
+                            variant={currentPage === pageNum ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => handlePageChange(pageNum)}
+                            className="w-8 h-8 p-0"
+                          >
+                            {pageNum}
+                          </Button>
+                        )
+                      })}
+                    </div>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handlePageChange(currentPage + 1)}
+                      disabled={currentPage === totalPages}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              )}
 
               {filteredOrders.length === 0 && (
                 <div className="text-center py-8 text-muted-foreground">
@@ -971,7 +1080,11 @@ Timestamp: ${new Date().toLocaleString()}
                                 <div className="text-sm text-muted-foreground">{product.description}</div>
                               </div>
                             </TableCell>
-                            <TableCell>{product.category || 'Uncategorized'}</TableCell>
+                            <TableCell>
+                              {typeof product.category === 'object'
+                                ? product.category?.name || 'Uncategorized'
+                                : product.category || 'Uncategorized'}
+                            </TableCell>
                             <TableCell>₦{product.price.toLocaleString()}</TableCell>
                             <TableCell>{product.assignedQuantity}</TableCell>
                             <TableCell>

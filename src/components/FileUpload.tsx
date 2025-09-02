@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent } from "@/components/ui/card"
-import { Upload, type File, X, CheckCircle, AlertCircle } from "lucide-react"
+import { Upload, type File, X, CheckCircle, AlertCircle, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 
 interface FileUploadProps {
@@ -125,18 +125,30 @@ const FileUpload = ({
 
       {/* File Drop Zone */}
       <Card
-        className={`border-2 border-dashed transition-colors cursor-pointer ${
-          isDragOver
-            ? "border-blue-500 bg-blue-50 dark:bg-blue-950"
-            : "border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500"
+        className={`border-2 border-dashed transition-colors ${
+          isUploading
+            ? "border-blue-500 bg-blue-50 dark:bg-blue-950 cursor-not-allowed"
+            : isDragOver
+            ? "border-blue-500 bg-blue-50 dark:bg-blue-950 cursor-pointer"
+            : "border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500 cursor-pointer"
         }`}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        onClick={() => fileInputRef.current?.click()}
+        onDragOver={!isUploading ? handleDragOver : undefined}
+        onDragLeave={!isUploading ? handleDragLeave : undefined}
+        onDrop={!isUploading ? handleDrop : undefined}
+        onClick={!isUploading ? () => fileInputRef.current?.click() : undefined}
       >
         <CardContent className="p-6 text-center">
-          {selectedFile ? (
+          {isUploading ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-center">
+                <Loader2 className="h-8 w-8 text-blue-500 animate-spin" />
+              </div>
+              <div>
+                <p className="font-medium text-sm">Uploading {selectedFile?.name}...</p>
+                <p className="text-xs text-muted-foreground">Please wait while we process your file</p>
+              </div>
+            </div>
+          ) : selectedFile ? (
             <div className="space-y-3">
               <div className="flex items-center justify-center">
                 <CheckCircle className="h-8 w-8 text-green-500" />
@@ -157,7 +169,7 @@ const FileUpload = ({
                 >
                   {isUploading ? (
                     <>
-                      <AlertCircle className="h-4 w-4 mr-2 animate-spin" />
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                       Uploading...
                     </>
                   ) : (

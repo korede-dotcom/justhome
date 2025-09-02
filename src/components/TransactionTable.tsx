@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Search, Download, Eye } from "lucide-react"
+import { Search, Download, Eye, ChevronLeft, ChevronRight, Loader2 } from "lucide-react"
 import type { Order } from "@/pages/Dashboard"
 import { toast } from "sonner"
 import { api, getAuthHeaders } from "@/lib/api"
@@ -18,24 +18,50 @@ interface TransactionTableProps {
   title?: string
   showActions?: boolean
   onViewOrder?: (order: Order) => void
+  // Server-side pagination props
+  isServerSidePagination?: boolean
+  currentPage?: number
+  totalPages?: number
+  pageSize?: number
+  totalCount?: number
+  onPageChange?: (page: number) => void
 }
 
 const TransactionTable = ({
-  // orders,
+  orders: propOrders,
   title = "Recent Transactions",
   showActions = true,
   onViewOrder,
+  isServerSidePagination = false,
+  currentPage = 1,
+  totalPages = 1,
+  pageSize = 10,
+  totalCount = 0,
+  onPageChange,
 }: TransactionTableProps) => {
   const [searchTerm, setSearchTerm] = useState("")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [dateFilter, setDateFilter] = useState<string>("all")
-  const [currentPage, setCurrentPage] = useState(1)
-  const itemsPerPage = 10
-  const [orders, setOrders] = useState<Order[]>([])
+  const [localCurrentPage, setLocalCurrentPage] = useState(1)
+  const [localPageSize, setLocalPageSize] = useState(10)
+
+  // Reset to first page when page size changes (client-side only)
+  useEffect(() => {
+    if (!isServerSidePagination) {
+      setLocalCurrentPage(1)
+    }
+  }, [localPageSize, isServerSidePagination])
+  const [orders, setOrders] = useState<Order[]>(propOrders || [])
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
 
   useEffect(() => {
+    // If orders are passed as props, use them instead of fetching
+    if (propOrders && propOrders.length >= 0) {
+      setOrders(propOrders)
+      return
+    }
+
     const fetchOrders = async () => {
       try {
         const res = await fetch(api.orders.list, {
@@ -71,7 +97,7 @@ const TransactionTable = ({
     }
 
     fetchOrders()
-  }, [])
+  }, [propOrders])
 
   const getStatusColor = (status: Order["status"]) => {
     switch (status) {
@@ -141,9 +167,31 @@ const TransactionTable = ({
     return matchesSearch && matchesStatus && matchesDate
   })
 
-  const totalPages = Math.ceil(filteredOrders.length / itemsPerPage)
-  const startIndex = (currentPage - 1) * itemsPerPage
-  const paginatedOrders = filteredOrders.slice(startIndex, startIndex + itemsPerPage)
+  // Use different data sources based on pagination type
+  const displayOrders = isServerSidePagination ? propOrders : filteredOrders
+  const displayTotalPages = isServerSidePagination ? totalPages : Math.ceil(filteredOrders.length / localPageSize)
+  const displayCurrentPage = isServerSidePagination ? currentPage : localCurrentPage
+  const displayPageSize = isServerSidePagination ? pageSize : localPageSize
+
+  // For client-side pagination, slice the data
+  const startIndex = (displayCurrentPage - 1) * displayPageSize
+  const paginatedOrders = isServerSidePagination
+    ? propOrders
+    : filteredOrders.slice(startIndex, startIndex + displayPageSize)
+
+  // Reset to first page when filters change
+  const handleSearchChange = (value: string) => {
+    setSearchTerm(value)
+    setLocalCurrentPage(1)
+  }
+
+  const handlePageChange = (page: number) => {
+    if (isServerSidePagination && onPageChange) {
+      onPageChange(page)
+    } else {
+      setLocalCurrentPage(Math.max(1, Math.min(page, displayTotalPages)))
+    }
+  }
 
   const exportToCSV = () => {
     const headers = ["Receipt ID", "Customer", "Phone", "Status", "Amount", "Payment Method", "Date", "Attendee"]
@@ -158,7 +206,7 @@ const TransactionTable = ({
           order.totalAmount,
           order.paymentMethod || "",
           order.createdAt.toLocaleDateString(),
-          order.attendee.fullName,
+          order.attendee?.fullName || "Not assigned",
         ].join(","),
       ),
     ].join("\n")
@@ -187,62 +235,67 @@ const TransactionTable = ({
       </CardHeader>
 
       <CardContent className="space-y-4">
-        {/* Filters */}
-        <div className="flex flex-col md:flex-row gap-4">
-          <div className="flex-1">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-              <Input
-                placeholder="Search by receipt ID, customer name, or phone..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-10"
-              />
+        {/* Filters - Only show for client-side pagination */}
+        {!isServerSidePagination && (
+          <div className="flex flex-col md:flex-row gap-4">
+            <div className="flex-1">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                <Input
+                  placeholder="Search by receipt ID, customer name, or phone..."
+                  value={searchTerm}
+                  onChange={(e) => handleSearchChange(e.target.value)}
+                  className="pl-10"
+                />
+              </div>
             </div>
+
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-48">
+                <SelectValue placeholder="Filter by status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Status</SelectItem>
+                <SelectItem value="pending_payment">Pending Payment</SelectItem>
+                <SelectItem value="paid">Paid</SelectItem>
+                <SelectItem value="assigned_packager">Assigned</SelectItem>
+                <SelectItem value="packaged">Packaged</SelectItem>
+                <SelectItem value="picked_up">Picked Up</SelectItem>
+                <SelectItem value="delivered">Delivered</SelectItem>
+              </SelectContent>
+            </Select>
+
+            <Select value={dateFilter} onValueChange={setDateFilter}>
+              <SelectTrigger className="w-48">
+                <SelectValue placeholder="Filter by date" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Time</SelectItem>
+                <SelectItem value="today">Today</SelectItem>
+                <SelectItem value="week">Last 7 Days</SelectItem>
+                <SelectItem value="month">Last 30 Days</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
-
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-48">
-              <SelectValue placeholder="Filter by status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Status</SelectItem>
-              <SelectItem value="pending_payment">Pending Payment</SelectItem>
-              <SelectItem value="paid">Paid</SelectItem>
-              <SelectItem value="assigned_packager">Assigned</SelectItem>
-              <SelectItem value="packaged">Packaged</SelectItem>
-              <SelectItem value="picked_up">Picked Up</SelectItem>
-              <SelectItem value="delivered">Delivered</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select value={dateFilter} onValueChange={setDateFilter}>
-            <SelectTrigger className="w-48">
-              <SelectValue placeholder="Filter by date" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Time</SelectItem>
-              <SelectItem value="today">Today</SelectItem>
-              <SelectItem value="week">Last 7 Days</SelectItem>
-              <SelectItem value="month">Last 30 Days</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+        )}
 
         {/* Results Summary */}
         <div className="flex items-center justify-between text-sm text-gray-600">
           <span>
-            Showing {paginatedOrders.length} of {filteredOrders.length} transactions
+            {isServerSidePagination
+              ? `Showing ${paginatedOrders.length} of ${totalCount} transactions`
+              : `Showing ${paginatedOrders.length} of ${filteredOrders.length} transactions`
+            }
           </span>
           <span>
-            Total Value: ₦{filteredOrders.reduce((sum, order) => sum + order.totalAmount, 0).toLocaleString()}
+            Total Value: ₦{paginatedOrders.reduce((sum, order) => sum + order.totalAmount, 0).toLocaleString()}
           </span>
         </div>
 
         {/* Table */}
         <div className="border rounded-lg overflow-hidden">
           <Table>
-            <TableHeader>
+            <TableHeader className="sticky top-0 bg-white z-10">
               <TableRow>
                 <TableHead>Receipt ID</TableHead>
                 <TableHead>Customer</TableHead>
@@ -281,15 +334,17 @@ const TransactionTable = ({
                       <div className="text-gray-500">{order.createdAt.toLocaleTimeString()}</div>
                     </div>
                   </TableCell>
-                  <TableCell className="text-sm">{order.attendee.fullName}</TableCell>
+                  <TableCell className="text-sm">{order.attendee?.fullName || "Not assigned"}</TableCell>
                   {showActions && (
                     <TableCell>
                       <Button
                         variant="ghost"
                         size="sm"
                         onClick={() => {
+                          console.log('Eye icon clicked for order:', order.id, order.receiptId)
                           setSelectedOrder(order)
                           setIsOrderModalOpen(true)
+                          console.log('Modal state set:', { selectedOrder: order.id, isOpen: true })
                         }}
                       >
                         <Eye className="h-4 w-4" />
@@ -302,28 +357,97 @@ const TransactionTable = ({
           </Table>
         </div>
 
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between">
-            <div className="text-sm text-gray-600">
-              Page {currentPage} of {totalPages}
+        {/* Pagination Controls - Only show for client-side pagination */}
+        {!isServerSidePagination && totalPages > 1 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mt-4 pt-4 border-t">
+            {/* Page Size Selector */}
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-gray-600">Show:</span>
+              <Select value={displayPageSize.toString()} onValueChange={(value) => setLocalPageSize(Number(value))}>
+                <SelectTrigger className="w-20">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="5">5</SelectItem>
+                  <SelectItem value="10">10</SelectItem>
+                  <SelectItem value="20">20</SelectItem>
+                  <SelectItem value="50">50</SelectItem>
+                </SelectContent>
+              </Select>
+              <span className="text-sm text-gray-600">per page</span>
             </div>
-            <div className="flex gap-2">
+
+            {/* Pagination Info */}
+            <div className="text-sm text-gray-600">
+              Showing {paginatedOrders.length} of {filteredOrders.length} transactions (Page {displayCurrentPage} of {displayTotalPages})
+            </div>
+
+            {/* Pagination Buttons */}
+            <div className="flex items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
-                disabled={currentPage === 1}
+                onClick={() => handlePageChange(1)}
+                disabled={displayCurrentPage === 1}
               >
-                Previous
+                <ChevronLeft className="h-4 w-4 mr-1" />
+                First
               </Button>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
-                disabled={currentPage === totalPages}
+                onClick={() => handlePageChange(displayCurrentPage - 1)}
+                disabled={displayCurrentPage === 1}
+              >
+                <ChevronLeft className="h-4 w-4" />
+                Previous
+              </Button>
+
+              {/* Page Numbers */}
+              <div className="flex items-center gap-1">
+                {Array.from({ length: Math.min(5, displayTotalPages) }, (_, i) => {
+                  let pageNum
+                  if (displayTotalPages <= 5) {
+                    pageNum = i + 1
+                  } else if (displayCurrentPage <= 3) {
+                    pageNum = i + 1
+                  } else if (displayCurrentPage >= displayTotalPages - 2) {
+                    pageNum = displayTotalPages - 4 + i
+                  } else {
+                    pageNum = displayCurrentPage - 2 + i
+                  }
+
+                  return (
+                    <Button
+                      key={pageNum}
+                      variant={displayCurrentPage === pageNum ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => handlePageChange(pageNum)}
+                      className="w-8 h-8 p-0"
+                    >
+                      {pageNum}
+                    </Button>
+                  )
+                })}
+              </div>
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handlePageChange(displayCurrentPage + 1)}
+                disabled={displayCurrentPage === displayTotalPages}
               >
                 Next
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handlePageChange(displayTotalPages)}
+                disabled={displayCurrentPage === displayTotalPages}
+              >
+                Last
+                <ChevronRight className="h-4 w-4 ml-1" />
               </Button>
             </div>
           </div>

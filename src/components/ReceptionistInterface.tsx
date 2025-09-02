@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -19,7 +19,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Progress } from "@/components/ui/progress"
-import { CreditCard, DollarSign, AlertTriangle, CheckCircle, Clock, Receipt, Plus, Eye, Search, Package, User } from "lucide-react"
+import { CreditCard, DollarSign, AlertTriangle, CheckCircle, Clock, Receipt, Plus, Eye, Search, Package, User, ChevronLeft, ChevronRight, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import type { Order, User } from "@/pages/Dashboard"
 import PaymentManager from "./PaymentManager"
@@ -32,19 +32,189 @@ interface ReceptionistInterfaceProps {
   onUpdateOrder: (orderId: string, updates: Partial<Order>) => void
   currentUser?: User
   users?: User[]
+  onRefreshOrders?: () => void
 }
 
-const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] }: ReceptionistInterfaceProps) => {
+const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [], onRefreshOrders }: ReceptionistInterfaceProps) => {
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [activeTab, setActiveTab] = useState("pending")
   const [paymentAmount, setPaymentAmount] = useState("")
   const [paymentMethod, setPaymentMethod] = useState("")
+
+  // State for packagers
+  const [allPackagers, setAllPackagers] = useState<typeof users>([])
+
+  // State for background refresh indicator
+  const [isBackgroundRefreshing, setIsBackgroundRefreshing] = useState(false)
+  const [lastRefreshTime, setLastRefreshTime] = useState<Date | null>(null)
+
+  // Debug packagers
+  const packagers = users.filter(user => user.role === "Packager")
+  console.log('ReceptionistInterface Debug:', {
+    totalUsers: users.length,
+    packagers: packagers.length,
+    allPackagers: allPackagers.length,
+    packagersList: packagers.map(p => ({ id: p.id, name: p.fullName, email: p.email }))
+  })
+
+  // Enhanced refresh function with background refresh capabilities
+  const refreshOrdersData = async (silent = false) => {
+    try {
+      if (!silent) {
+        console.log('Refreshing orders data...')
+      }
+
+      if (onRefreshOrders) {
+        await onRefreshOrders()
+        if (!silent) {
+          console.log('Orders refreshed via callback')
+        }
+      } else {
+        // Fallback: dispatch custom event for Dashboard to listen
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('refreshOrders'))
+          if (!silent) {
+            console.log('Dispatched refreshOrders event')
+          }
+        }
+      }
+
+      // Small delay to ensure UI updates
+      if (!silent) {
+        setTimeout(() => {
+          console.log('Orders refresh completed')
+        }, 500)
+      }
+    } catch (error) {
+      console.error('Error refreshing orders:', error)
+    }
+  }
+
+  // Background refresh function that doesn't show loading states
+  const backgroundRefresh = async () => {
+    try {
+      setIsBackgroundRefreshing(true)
+      console.log('🔄 Background refresh initiated...')
+      await refreshOrdersData(true)
+      setLastRefreshTime(new Date())
+      console.log('✅ Background refresh completed')
+    } catch (error) {
+      console.error('❌ Background refresh failed:', error)
+    } finally {
+      setIsBackgroundRefreshing(false)
+    }
+  }
+
+  // Enhanced order update function with automatic background refresh
+  const handleOrderUpdate = async (orderId: string, updates: Partial<Order>) => {
+    try {
+      // Update the order
+      onUpdateOrder(orderId, updates)
+
+      // Trigger background refresh after a short delay
+      setTimeout(async () => {
+        await backgroundRefresh()
+      }, 1000)
+    } catch (error) {
+      console.error('Error updating order:', error)
+    }
+  }
+
+  // Fetch all packagers when component mounts
+  useEffect(() => {
+    const fetchPackagers = async () => {
+      try {
+        console.log('Fetching packagers from:', api.users.packagers)
+
+        // Try the specific packagers endpoint first
+        let response = await fetch(api.users.packagers, {
+          method: "GET",
+          headers: getAuthHeaders(),
+        })
+
+        console.log('Packagers endpoint response:', {
+          status: response.status,
+          statusText: response.statusText,
+          ok: response.ok
+        })
+
+        if (!response.ok) {
+          console.log('Packagers endpoint failed, trying fallback to all users')
+          // Fallback to all users endpoint and filter
+          response = await fetch(api.users.list, {
+            method: "GET",
+            headers: getAuthHeaders(),
+          })
+
+          console.log('Users endpoint response:', {
+            status: response.status,
+            statusText: response.statusText,
+            ok: response.ok
+          })
+        }
+
+        const data = await response.json()
+        console.log('API response data:', data)
+
+        if (data.status && data.data) {
+          // Handle different response structures
+          let packagersList = []
+
+          if (Array.isArray(data.data)) {
+            // Direct array of users
+            packagersList = data.data.filter((user: any) => user.role === "Packager")
+          } else if (data.data.data && Array.isArray(data.data.data)) {
+            // Nested data structure
+            packagersList = data.data.data.filter((user: any) => user.role === "Packager")
+          }
+
+          console.log('Processed packagers list:', packagersList)
+          setAllPackagers(packagersList)
+        } else {
+          console.log('API response invalid or no data:', data)
+          setAllPackagers(packagers) // Use props as fallback
+        }
+      } catch (error) {
+        console.error('Error fetching packagers:', error)
+        // Use the packagers from props as fallback
+        setAllPackagers(packagers)
+      }
+    }
+
+    fetchPackagers()
+  }, [users]) // Re-fetch when users prop changes
+
+  // Set up periodic background refresh
+  useEffect(() => {
+    console.log('🔄 Setting up periodic background refresh...')
+
+    // Initial background refresh after component mount
+    const initialRefreshTimeout = setTimeout(async () => {
+      await backgroundRefresh()
+    }, 3000) // 3 seconds after mount
+
+    // Set up periodic refresh every 30 seconds
+    const refreshInterval = setInterval(async () => {
+      await backgroundRefresh()
+    }, 30000) // 30 seconds
+
+    // Cleanup on unmount
+    return () => {
+      clearTimeout(initialRefreshTimeout)
+      clearInterval(refreshInterval)
+      console.log('🛑 Cleaned up background refresh timers')
+    }
+  }, []) // Run once on mount
   const [paymentReference, setPaymentReference] = useState("")
   const [paymentNotes, setPaymentNotes] = useState("")
   const [packagerDialogOpen, setPackagerDialogOpen] = useState(false)
   const [selectedPackagerId, setSelectedPackagerId] = useState("")
   const [orderToAssign, setOrderToAssign] = useState<Order | null>(null)
+  
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
 
   // Filter orders that need payment processing or management
   const pendingOrders = orders.filter((order) =>
@@ -61,6 +231,22 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
       order.receiptId.toLowerCase().includes(searchTerm.toLowerCase()) ||
       order.customerName.toLowerCase().includes(searchTerm.toLowerCase()),
   )
+
+  // Pagination logic
+  const totalPages = Math.ceil(filteredOrders.length / pageSize)
+  const startIndex = (currentPage - 1) * pageSize
+  const endIndex = startIndex + pageSize
+  const currentOrders = filteredOrders.slice(startIndex, endIndex)
+
+  // Reset to first page when search changes
+  const handleSearchChange = (value: string) => {
+    setSearchTerm(value)
+    setCurrentPage(1)
+  }
+
+  const handlePageChange = (page: number) => {
+    setCurrentPage(Math.max(1, Math.min(page, totalPages)))
+  }
 
   const handlePaymentRecord = async () => {
     if (!selectedOrder || !paymentAmount || !paymentMethod) {
@@ -119,7 +305,8 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
         status: data.summary.paymentStatus === "paid" ? "paid" : selectedOrder.status,
       }
 
-      onUpdateOrder(selectedOrder.id, updates)
+      // Use enhanced order update with background refresh
+      await handleOrderUpdate(selectedOrder.id, updates)
 
       toast.success(
         data.summary.balanceAmount <= 0
@@ -133,6 +320,11 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
       setPaymentReference("")
       setPaymentNotes("")
       setSelectedOrder(null)
+
+      // Additional background refresh to ensure data consistency
+      setTimeout(async () => {
+        await backgroundRefresh()
+      }, 2000)
     } catch (error: any) {
       console.error("Error recording payment:", error)
       toast.error("Failed to record payment")
@@ -192,16 +384,12 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
         updatedAt: new Date(),
       }
 
-      onUpdateOrder(orderToAssign.id, updates)
+      // Use enhanced order update with background refresh
+      await handleOrderUpdate(orderToAssign.id, updates)
 
       toast.success(`Order ${orderToAssign.receiptId} assigned to ${selectedPackager?.fullName}`)
 
-      // Auto-refresh by triggering a re-fetch of orders
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('refreshOrders'))
-      }
-
-      // Reset form
+      // Reset form first
       setPackagerDialogOpen(false)
       setSelectedPackagerId("")
       setOrderToAssign(null)
@@ -266,6 +454,23 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
 
   return (
     <div className="space-y-6">
+      {/* Background Refresh Indicator */}
+      {isBackgroundRefreshing && (
+        <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 flex items-center gap-3">
+          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
+          <span className="text-sm text-blue-700">Refreshing orders in background...</span>
+        </div>
+      )}
+
+      {lastRefreshTime && !isBackgroundRefreshing && (
+        <div className="bg-green-50 border border-green-200 rounded-lg p-2 flex items-center gap-2">
+          <CheckCircle className="h-4 w-4 text-green-600" />
+          <span className="text-xs text-green-700">
+            Last updated: {lastRefreshTime.toLocaleTimeString()}
+          </span>
+        </div>
+      )}
+
       <div className="flex justify-between items-center">
         <div>
           <h2 className="text-3xl font-bold tracking-tight">Payment Processing</h2>
@@ -344,7 +549,7 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
                   <Input
                     placeholder="Search orders..."
                     value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
+                    onChange={(e) => handleSearchChange(e.target.value)}
                     className="pl-8 w-64"
                   />
                 </div>
@@ -352,11 +557,14 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
             </CardHeader>
             <CardContent>
               <div className="rounded-md border">
-                <Table>
-                  <TableHeader>
+                <div className="max-h-96 overflow-y-auto">
+                  <Table>
+                    <TableHeader className="sticky top-0 bg-white z-10">
                     <TableRow>
                       <TableHead>Receipt ID</TableHead>
                       <TableHead>Customer</TableHead>
+                      <TableHead>Attendee</TableHead>
+                      <TableHead>Shop</TableHead>
                       <TableHead>Total Amount</TableHead>
                       <TableHead>Paid Amount</TableHead>
                       <TableHead>Balance</TableHead>
@@ -366,7 +574,7 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredOrders.map((order) => (
+                    {currentOrders.map((order) => (
                       <TableRow
                         key={order.id}
                         className={`hover:bg-muted/50 ${selectedOrder?.id === order.id ? 'bg-blue-50 border-l-4 border-l-blue-500' : ''}`}
@@ -376,6 +584,18 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
                           <div>
                             <div className="font-medium">{order.customerName}</div>
                             <div className="text-sm text-muted-foreground">{order.customerPhone}</div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="text-sm">
+                            <div className="font-medium">{order.attendee?.fullName || "N/A"}</div>
+                            <div className="text-muted-foreground">{order.attendee?.email || ""}</div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="text-sm">
+                            <div className="font-medium">{order.shop?.name || "N/A"}</div>
+                            <div className="text-muted-foreground">{order.shop?.location || ""}</div>
                           </div>
                         </TableCell>
                         <TableCell className="font-semibold">{formatCurrency(order.totalAmount)}</TableCell>
@@ -388,6 +608,11 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
                         <TableCell>
                           <div className="space-y-1">
                             {getPaymentStatusBadge(order.paymentStatus)}
+                            {order.paymentMethod && (
+                              <div className="text-xs text-muted-foreground">
+                                {order.paymentMethod}
+                              </div>
+                            )}
                             {order.paymentStatus === "partial" && (
                               <Progress
                                 value={((order.paidAmount || 0) / order.totalAmount) * 100}
@@ -428,6 +653,10 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
                                       <Label className="text-sm font-medium">Payment Status</Label>
                                       <div className="mt-1">{getPaymentStatusBadge(order.paymentStatus)}</div>
                                     </div>
+                                    <div>
+                                      <Label className="text-sm font-medium">Payment Method</Label>
+                                      <p className="text-sm">{order.paymentMethod || 'Not specified'}</p>
+                                    </div>
                                   </div>
 
                                   {order.paymentStatus === "partial" && (
@@ -457,18 +686,21 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
                               </DialogContent>
                             </Dialog>
 
-                            <Button
-                              size="sm"
-                              onClick={() => {
-                                setSelectedOrder(order)
-                                setActiveTab("process")
-                                toast.info(`Selected order ${order.receiptId} for payment processing`)
-                              }}
-                              className="bg-blue-600 hover:bg-blue-700"
-                            >
-                              <CreditCard className="h-4 w-4 mr-1" />
-                              Pay
-                            </Button>
+                            {/* Only show Pay button if payment status is not "paid" */}
+                            {order.paymentStatus !== "paid" && (
+                              <Button
+                                size="sm"
+                                onClick={() => {
+                                  setSelectedOrder(order)
+                                  setActiveTab("process")
+                                  toast.info(`Selected order ${order.receiptId} for payment processing`)
+                                }}
+                                className="bg-blue-600 hover:bg-blue-700"
+                              >
+                                <CreditCard className="h-4 w-4 mr-1" />
+                                Pay
+                              </Button>
+                            )}
 
                             <Button
                               size="sm"
@@ -484,9 +716,10 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
                               Manage
                             </Button>
 
-                            {/* ✅ Direct Assign Packager Button - Only show if no packager assigned */}
-                            {(order.status === "paid" || order.status === "confirmed" ||
-                              order.paymentStatus === "paid" || order.paymentStatus === "overpaid" || order.paymentStatus === "confirmed") &&
+                            {/* ✅ Direct Assign Packager Button - Show for paid orders or partial payments meeting threshold */}
+                            {((order.status === "paid" || order.status === "confirmed" ||
+                              order.paymentStatus === "paid" || order.paymentStatus === "overpaid" || order.paymentStatus === "confirmed") ||
+                              (order.paymentStatus === "partial" && ((order.paidAmount || 0) / order.totalAmount) * 100 >= (order.minimumPaymentPercentage || 70))) &&
                               !order.packagerId && !order.packager && (
                               <Button
                                 size="sm"
@@ -509,7 +742,8 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
+                  </Table>
+                </div>
               </div>
 
               {filteredOrders.length === 0 && (
@@ -517,6 +751,102 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
                   <Receipt className="h-12 w-12 mx-auto mb-4" />
                   <h3 className="text-lg font-semibold">No Pending Payments</h3>
                   <p>All orders have been processed or no orders match your search.</p>
+                </div>
+              )}
+
+              {/* Pagination Controls */}
+              {filteredOrders.length > 0 && (
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mt-4 pt-4 border-t">
+                  {/* Page Size Selector */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-gray-600">Show:</span>
+                    <Select value={pageSize.toString()} onValueChange={(value) => setPageSize(Number(value))}>
+                      <SelectTrigger className="w-20">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="5">5</SelectItem>
+                        <SelectItem value="10">10</SelectItem>
+                        <SelectItem value="20">20</SelectItem>
+                        <SelectItem value="50">50</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <span className="text-sm text-gray-600">per page</span>
+                  </div>
+
+                  {/* Pagination Info */}
+                  <div className="text-sm text-gray-600">
+                    Showing {currentOrders.length} of {filteredOrders.length} orders (Page {currentPage} of {totalPages})
+                  </div>
+
+                  {/* Pagination Buttons */}
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handlePageChange(1)}
+                      disabled={currentPage === 1}
+                    >
+                      <ChevronLeft className="h-4 w-4 mr-1" />
+                      First
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handlePageChange(currentPage - 1)}
+                      disabled={currentPage === 1}
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                      Previous
+                    </Button>
+
+                    {/* Page Numbers */}
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                        let pageNum
+                        if (totalPages <= 5) {
+                          pageNum = i + 1
+                        } else if (currentPage <= 3) {
+                          pageNum = i + 1
+                        } else if (currentPage >= totalPages - 2) {
+                          pageNum = totalPages - 4 + i
+                        } else {
+                          pageNum = currentPage - 2 + i
+                        }
+
+                        return (
+                          <Button
+                            key={pageNum}
+                            variant={currentPage === pageNum ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => handlePageChange(pageNum)}
+                            className="w-8 h-8 p-0"
+                          >
+                            {pageNum}
+                          </Button>
+                        )
+                      })}
+                    </div>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handlePageChange(currentPage + 1)}
+                      disabled={currentPage === totalPages}
+                    >
+                      Next
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handlePageChange(totalPages)}
+                      disabled={currentPage === totalPages}
+                    >
+                      Last
+                      <ChevronRight className="h-4 w-4 ml-1" />
+                    </Button>
+                  </div>
                 </div>
               )}
             </CardContent>
@@ -591,9 +921,10 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
                           Manage Order
                         </Button>
 
-                        {/* ✅ Direct Assign Packager Button for Partial Payments - Only show if no packager assigned */}
-                        {(order.status === "paid" || order.status === "confirmed" ||
-                          order.paymentStatus === "paid" || order.paymentStatus === "overpaid" || order.paymentStatus === "confirmed") &&
+                        {/* ✅ Direct Assign Packager Button for Partial Payments - Show for paid orders or partial payments meeting threshold */}
+                        {((order.status === "paid" || order.status === "confirmed" ||
+                          order.paymentStatus === "paid" || order.paymentStatus === "overpaid" || order.paymentStatus === "confirmed") ||
+                          (order.paymentStatus === "partial" && ((order.paidAmount || 0) / order.totalAmount) * 100 >= (order.minimumPaymentPercentage || 70))) &&
                           !order.packagerId && !order.packager && (
                           <Button
                             size="sm"
@@ -620,12 +951,27 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
         </TabsContent>
 
         <TabsContent value="process" className="space-y-4">
-          {selectedOrder && currentUser ? (
+          {selectedOrder && currentUser && selectedOrder.paymentStatus !== "paid" && selectedOrder.paymentStatus !== "overpaid" ? (
             <PaymentManager
               order={selectedOrder}
-              onUpdateOrder={onUpdateOrder}
+              onUpdateOrder={handleOrderUpdate}
               currentUser={currentUser}
+              onRefreshOrders={backgroundRefresh}
             />
+          ) : selectedOrder && (selectedOrder.paymentStatus === "paid" || selectedOrder.paymentStatus === "overpaid") ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Payment Complete</CardTitle>
+                <CardDescription>This order has been fully paid</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="text-center py-8 text-muted-foreground">
+                  <CheckCircle className="h-12 w-12 mx-auto mb-4 text-green-500" />
+                  <p className="text-green-600 font-medium">Order {selectedOrder.receiptId} is fully paid</p>
+                  <p className="text-sm">No further payment processing required</p>
+                </div>
+              </CardContent>
+            </Card>
           ) : (
             <Card>
               <CardHeader>
@@ -647,18 +993,25 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
           {selectedOrder && currentUser ? (
             <div className="space-y-6">
               {/* Top Row: Payment and Progress */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Payment Manager */}
-                <PaymentManager
-                  order={selectedOrder}
-                  onUpdateOrder={onUpdateOrder}
-                  currentUser={currentUser}
-                />
+              <div className={`grid grid-cols-1 gap-6 ${
+                selectedOrder.paymentStatus !== "paid" && selectedOrder.paymentStatus !== "overpaid"
+                  ? "lg:grid-cols-2"
+                  : "lg:grid-cols-1"
+              }`}>
+                {/* Payment Manager - Only show if order is not fully paid */}
+                {selectedOrder.paymentStatus !== "paid" && selectedOrder.paymentStatus !== "overpaid" && (
+                  <PaymentManager
+                    order={selectedOrder}
+                    onUpdateOrder={handleOrderUpdate}
+                    currentUser={currentUser}
+                    onRefreshOrders={backgroundRefresh}
+                  />
+                )}
 
                 {/* Order Progress Manager */}
                 <OrderProgressManager
                   order={selectedOrder}
-                  onUpdateOrder={onUpdateOrder}
+                  onUpdateOrder={handleOrderUpdate}
                   currentUser={currentUser}
                   users={users}
                 />
@@ -771,6 +1124,19 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
               </div>
             )}
 
+            {/* Debug info for packagers */}
+            <div className="bg-blue-50 p-3 rounded-lg text-sm">
+              <div className="font-medium text-blue-800">Debug Info:</div>
+              <div className="text-blue-700">
+                Total Users: {users.length} | Packagers from Props: {packagers.length} | All Packagers: {allPackagers.length}
+              </div>
+              {packagers.length === 0 && allPackagers.length === 0 && (
+                <div className="text-red-600 mt-1">
+                  ⚠️ No packagers found. Check user roles in system.
+                </div>
+              )}
+            </div>
+
             <div>
               <Label htmlFor="packager">Select Packager *</Label>
               <Select value={selectedPackagerId} onValueChange={setSelectedPackagerId}>
@@ -778,13 +1144,18 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [] 
                   <SelectValue placeholder="Choose a packager" />
                 </SelectTrigger>
                 <SelectContent>
-                  {users
-                    .filter(user => user.role === "Packager")
-                    .map((packager) => (
+                  {/* Use allPackagers if available, otherwise fall back to packagers from props */}
+                  {(allPackagers.length > 0 ? allPackagers : packagers).length === 0 ? (
+                    <SelectItem value="no-packagers" disabled>
+                      No packagers available
+                    </SelectItem>
+                  ) : (
+                    (allPackagers.length > 0 ? allPackagers : packagers).map((packager) => (
                       <SelectItem key={packager.id} value={packager.id}>
                         {packager.fullName} ({packager.email})
                       </SelectItem>
-                    ))}
+                    ))
+                  )}
                 </SelectContent>
               </Select>
             </div>

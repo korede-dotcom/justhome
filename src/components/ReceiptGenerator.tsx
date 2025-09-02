@@ -243,6 +243,7 @@ const ReceiptGenerator = ({ order, trigger, title = "Generate Receipt", currentU
                 <!-- Payment Status -->
                 <div class="payment-status ${order?.paymentStatus === 'paid' || order?.paymentStatus === 'confirmed' || order?.paymentStatus === 'overpaid' ? 'paid' : order?.paymentStatus === 'partial' ? 'partial' : 'pending'}">
                   <strong>Payment Status: ${order?.paymentStatus?.toUpperCase()}</strong><br>
+                  ${order?.paymentMethod ? `Payment Method: ${order.paymentMethod}<br>` : ''}
                   Paid: ₦${(order?.paidAmount || 0).toLocaleString()}<br>
                   ${order?.paymentStatus === 'overpaid'
                     ? `Overpaid by: ₦${((order?.paidAmount || 0) - (order?.totalAmount || 0)).toLocaleString()}`

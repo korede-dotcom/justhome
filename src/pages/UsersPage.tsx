@@ -17,11 +17,11 @@ import {
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
-import { Search, Download, Plus, Edit, Trash2, Users, UserCheck, UserX, Shield } from "lucide-react"
+import { Search, Download, Plus, Edit, Trash2, Users, UserCheck, UserX, Shield, ChevronLeft, ChevronRight, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import Navbar from "@/components/Navbar"
 import { exportToCSV, exportToExcel } from "@/utils/exportUtils"
-import { api } from "../lib/api"
+import { api, getAuthHeaders } from "../lib/api"
 
 interface User {
   id: string
@@ -40,6 +40,14 @@ const UsersPage = () => {
   const [searchTerm, setSearchTerm] = useState("")
   const [roleFilter, setRoleFilter] = useState("all")
   const [statusFilter, setStatusFilter] = useState("all")
+  const [loading, setLoading] = useState(false)
+
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
+  const [totalUsers, setTotalUsers] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
+
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
   const [newUser, setNewUser] = useState({
@@ -58,25 +66,40 @@ const UsersPage = () => {
     return localStorage.getItem("currentRole") || "Attendee"
   })
 
-  // Mock data - replace with actual API calls
-useEffect(() => {
+  // Fetch users with pagination
   const fetchUsers = async () => {
     try {
-      const res = await fetch(api.users.list, {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${localStorage.getItem("token")}`,
-        },
-      })
+      setLoading(true)
 
-      const json = await res.json()
+      const url = new URL(api.users.list)
+      url.searchParams.append('page', currentPage.toString())
+      url.searchParams.append('size', pageSize.toString())
 
-      if (!res.ok || !json.status) {
-        throw new Error(json.message || "Failed to fetch users")
+      if (searchTerm.trim()) {
+        url.searchParams.append('search', searchTerm.trim())
+      }
+      if (roleFilter !== 'all') {
+        url.searchParams.append('role', roleFilter)
+      }
+      if (statusFilter !== 'all') {
+        url.searchParams.append('status', statusFilter)
       }
 
-      const parsedUsers = json.data.map((user: any) => ({
+      const response = await fetch(url.toString(), {
+        method: 'GET',
+        headers: getAuthHeaders(),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.status) {
+        throw new Error(data.message || 'Failed to fetch users')
+      }
+
+      const usersData = data.data.users || data.data
+      const pagination = data.data.pagination || {}
+
+      const parsedUsers = usersData.map((user: any) => ({
         ...user,
         createdAt: new Date(user.createdAt),
         lastLogin: user.lastLogin ? new Date(user.lastLogin) : undefined,
@@ -84,40 +107,54 @@ useEffect(() => {
 
       setUsers(parsedUsers)
       setFilteredUsers(parsedUsers)
-    } catch (err: any) {
-      toast.error(err.message || "Something went wrong")
+      setTotalUsers(pagination.total || parsedUsers.length)
+      setTotalPages(pagination.totalPages || Math.ceil((pagination.total || parsedUsers.length) / pageSize))
+
+    } catch (error: any) {
+      console.error('Error fetching users:', error)
+      toast.error(error.message || 'Failed to fetch users')
+
+      // Fallback to empty state
+      setUsers([])
+      setFilteredUsers([])
+      setTotalUsers(0)
+      setTotalPages(1)
     } finally {
-      // setLoading(false) — only if you added a loading state
+      setLoading(false)
     }
   }
 
-  fetchUsers()
-}, [])
+  // Handle page changes
+  const handlePageChange = (page: number) => {
+    setCurrentPage(page)
+  }
 
+  // Handle page size changes
+  const handlePageSizeChange = (size: string) => {
+    setPageSize(parseInt(size))
+    setCurrentPage(1) // Reset to first page when changing page size
+  }
 
-  // Filter users based on search and filters
+  // Fetch users when component mounts or pagination/filters change
   useEffect(() => {
-    let filtered = users
+    fetchUsers()
+  }, [currentPage, pageSize, roleFilter, statusFilter])
 
-    if (searchTerm) {
-      filtered = filtered.filter(
-        (user) =>
-          user.fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          user.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          user.phone.includes(searchTerm),
-      )
-    }
+  // Debounced search effect
+  useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      if (currentPage !== 1) {
+        setCurrentPage(1) // Reset to first page when searching
+      } else {
+        fetchUsers()
+      }
+    }, 500)
 
-    if (roleFilter !== "all") {
-      filtered = filtered.filter((user) => user.role === roleFilter)
-    }
+    return () => clearTimeout(timeoutId)
+  }, [searchTerm])
 
-    if (statusFilter !== "all") {
-      filtered = filtered.filter((user) => user.status === statusFilter)
-    }
 
-    setFilteredUsers(filtered)
-  }, [users, searchTerm, roleFilter, statusFilter])
+
 
   const getRoleColor = (role: string) => {
     switch (role) {
@@ -467,6 +504,17 @@ useEffect(() => {
                   <SelectItem value="suspended">Suspended</SelectItem>
                 </SelectContent>
               </Select>
+              <Select value={pageSize.toString()} onValueChange={handlePageSizeChange}>
+                <SelectTrigger className="w-full sm:w-[120px]">
+                  <SelectValue placeholder="Page size" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="5">5 per page</SelectItem>
+                  <SelectItem value="10">10 per page</SelectItem>
+                  <SelectItem value="20">20 per page</SelectItem>
+                  <SelectItem value="50">50 per page</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Users Table */}
@@ -484,7 +532,24 @@ useEffect(() => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredUsers.map((user) => (
+                  {loading ? (
+                    <TableRow>
+                      <TableCell colSpan={7} className="text-center py-8">
+                        <div className="flex items-center justify-center">
+                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                          Loading users...
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ) : filteredUsers.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={7} className="text-center py-8">
+                        <Users className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+                        <p className="text-gray-500">No users found matching your criteria</p>
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredUsers.map((user) => (
                     <TableRow key={user.id}>
                       <TableCell>
                         <div>
@@ -609,15 +674,68 @@ useEffect(() => {
                         </div>
                       </TableCell>
                     </TableRow>
-                  ))}
+                    ))
+                  )}
                 </TableBody>
               </Table>
             </div>
 
-            {filteredUsers.length === 0 && (
-              <div className="text-center py-8">
-                <Users className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-                <p className="text-gray-500">No users found matching your criteria</p>
+            {/* Pagination Controls */}
+            {totalUsers > 0 && !loading && (
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mt-6">
+                <div className="text-sm text-gray-600">
+                  Showing {((currentPage - 1) * pageSize) + 1} to {Math.min(currentPage * pageSize, totalUsers)} of {totalUsers} users
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handlePageChange(currentPage - 1)}
+                    disabled={currentPage === 1 || loading}
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    Previous
+                  </Button>
+
+                  <div className="flex items-center gap-1">
+                    {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                      let pageNum: number
+                      if (totalPages <= 5) {
+                        pageNum = i + 1
+                      } else if (currentPage <= 3) {
+                        pageNum = i + 1
+                      } else if (currentPage >= totalPages - 2) {
+                        pageNum = totalPages - 4 + i
+                      } else {
+                        pageNum = currentPage - 2 + i
+                      }
+
+                      return (
+                        <Button
+                          key={pageNum}
+                          variant={currentPage === pageNum ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => handlePageChange(pageNum)}
+                          disabled={loading}
+                          className="w-8 h-8 p-0"
+                        >
+                          {pageNum}
+                        </Button>
+                      )
+                    })}
+                  </div>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handlePageChange(currentPage + 1)}
+                    disabled={currentPage === totalPages || loading}
+                  >
+                    Next
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
             )}
           </CardContent>
