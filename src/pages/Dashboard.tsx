@@ -1120,10 +1120,24 @@ const Dashboard = () => {
 
   const updateUser = async (userId: string, updates: Partial<User>) => {
     try {
+      // Debug logging
+      console.log('📥 Dashboard updateUser received:', {
+        userId,
+        updates,
+        isActiveValue: updates.isActive,
+        updateType: typeof updates.isActive
+      })
+
       const res = await fetch(api.users.update(userId), {
         method: "PATCH",
         headers: getAuthHeaders(),
         body: JSON.stringify(updates),
+      })
+
+      console.log('📤 Sent to API:', {
+        url: api.users.update(userId),
+        body: JSON.stringify(updates),
+        parsedBody: updates
       })
 
       const json = await res.json()

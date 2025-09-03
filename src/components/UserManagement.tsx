@@ -52,6 +52,7 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
   const [usersTotalPages, setUsersTotalPages] = useState(0)
   const [loadingUsers, setLoadingUsers] = useState(false)
   const [paginatedUsers, setPaginatedUsers] = useState<User[]>([])
+  const [refreshingUsers, setRefreshingUsers] = useState(false)
 
   const [newUser, setNewUser] = useState({
     username: "",
@@ -237,9 +238,48 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
     toast.success("User updated successfully")
   }
 
-  const handleToggleUserStatus = (userId: string, isActive: boolean) => {
-    onUpdateUser(userId, { isActive })
-    toast.success(`User ${isActive ? "activated" : "deactivated"} successfully`)
+  const handleToggleUserStatus = async (userId: string, isActive: boolean) => {
+    try {
+      setRefreshingUsers(true)
+
+      // Find the current user to see their current status
+      const currentUser = paginatedUsers.find(u => u.id === userId)
+
+      // Debug logging
+      console.log('🔄 Toggle user status:', {
+        userId,
+        newStatus: isActive,
+        currentUserStatus: currentUser?.isActive,
+        userName: currentUser?.username
+      })
+
+      // Update the user status
+      console.log('📤 Sending update with isActive:', isActive)
+      onUpdateUser(userId, { isActive })
+
+      // Show success message
+      toast.success(`User ${isActive ? "activated" : "deactivated"} successfully`)
+
+      // Auto-refresh the user list to show updated status
+      console.log('🔄 Auto-refreshing user list after status change...')
+
+      // Small delay to ensure the backend update is processed
+      setTimeout(async () => {
+        try {
+          await fetchPaginatedUsers(usersCurrentPage, usersPageSize)
+          console.log('✅ User list refreshed successfully')
+        } catch (refreshError) {
+          console.error('❌ Error refreshing user list:', refreshError)
+        } finally {
+          setRefreshingUsers(false)
+        }
+      }, 1000)
+
+    } catch (error) {
+      console.error('❌ Error updating user status:', error)
+      toast.error('Failed to update user status')
+      setRefreshingUsers(false)
+    }
   }
 
   // Helper function to format dates safely
@@ -382,7 +422,15 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
         <div className="px-4 py-4 sm:px-6">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-2xl font-bold text-gray-900">User Management</h2>
+              <div className="flex items-center gap-3">
+                <h2 className="text-2xl font-bold text-gray-900">User Management</h2>
+                {refreshingUsers && (
+                  <div className="flex items-center gap-2 bg-blue-50 px-3 py-1 rounded-full">
+                    <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                    <span className="text-sm text-blue-700">Auto-refreshing...</span>
+                  </div>
+                )}
+              </div>
               <p className="text-gray-600">Manage system users and their permissions</p>
             </div>
           </div>
@@ -694,12 +742,27 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
                       <div className="flex items-center gap-2">
                         <Switch
                           checked={user.isActive}
-                          onCheckedChange={(checked) => handleToggleUserStatus(user.id, checked)}
-                          disabled={user.id === currentUser.id}
+                          onCheckedChange={(checked) => {
+                            console.log('🔘 Switch onCheckedChange:', {
+                              userId: user.id,
+                              userName: user.username,
+                              currentStatus: user.isActive,
+                              newCheckedValue: checked,
+                              checkedType: typeof checked
+                            })
+                            handleToggleUserStatus(user.id, checked)
+                          }}
+                          disabled={user.id === currentUser.id || refreshingUsers}
                         />
                         <span className={user.isActive ? "text-green-600" : "text-red-600"}>
                           {user.isActive ? "Active" : "Inactive"}
                         </span>
+                        {refreshingUsers && (
+                          <div className="flex items-center gap-1 text-blue-600">
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            <span className="text-xs">Refreshing...</span>
+                          </div>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell>
