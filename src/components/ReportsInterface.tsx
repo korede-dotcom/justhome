@@ -38,6 +38,15 @@ const ReportsInterface = ({ shops, warehouses, orders, currentUser }: ReportsInt
 
   const COLORS = ["#0088FE", "#00C49F", "#FFBB28", "#FF8042", "#8884D8"]
 
+  // Helper function to safely format percentages
+  const formatPercentage = (value: any, decimals: number = 1): string => {
+    const num = Number(value)
+    if (isNaN(num) || !isFinite(num)) {
+      return "0"
+    }
+    return num.toFixed(decimals)
+  }
+
   // Filter orders based on date range
   const getFilteredOrders = () => {
     const days = Number.parseInt(dateRange)
@@ -251,9 +260,9 @@ const ReportsInterface = ({ shops, warehouses, orders, currentUser }: ReportsInt
 
       <Tabs defaultValue="shops" className="w-full">
         <TabsList className="grid w-full grid-cols-4">
-          <TabsTrigger value="shops">Shop Reports</TabsTrigger>
-          <TabsTrigger value="warehouses">Warehouse Reports</TabsTrigger>
-          <TabsTrigger value="orders">Order Analytics</TabsTrigger>
+          <TabsTrigger value="shops">Shop </TabsTrigger>
+          <TabsTrigger value="warehouses">Warehouse </TabsTrigger>
+          <TabsTrigger value="orders">Order </TabsTrigger>
           <TabsTrigger value="trends">Trends</TabsTrigger>
         </TabsList>
 
@@ -309,7 +318,7 @@ const ReportsInterface = ({ shops, warehouses, orders, currentUser }: ReportsInt
                   <div className="flex justify-between">
                     <span className="text-sm text-gray-600">Completion Rate:</span>
                     <Badge variant={shop.completionRate >= 80 ? "default" : "secondary"}>
-                      {shop.completionRate.toFixed(1)}%
+                      {formatPercentage(shop.completionRate)}%
                     </Badge>
                   </div>
                 </CardContent>
@@ -384,7 +393,7 @@ const ReportsInterface = ({ shops, warehouses, orders, currentUser }: ReportsInt
                       cx="50%"
                       cy="50%"
                       labelLine={false}
-                      label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                      label={({ name, percent }) => `${name} ${formatPercentage(percent * 100, 0)}%`}
                       outerRadius={80}
                       fill="#8884d8"
                       dataKey="value"

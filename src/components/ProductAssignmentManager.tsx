@@ -179,7 +179,7 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
   })
 
   // Permission check
-  const canAssignProducts = ["CEO", "Admin"].includes(currentUser.role)
+  const canAssignProducts = ["CEO", "Admin", "WarehouseKeeper"].includes(currentUser.role)
 
   // Debounce search
   useEffect(() => {
@@ -446,7 +446,7 @@ const ProductAssignmentManager = ({ currentUser, onLogActivity }: ProductAssignm
           <AlertCircle className="h-12 w-12 text-red-500 mx-auto mb-4" />
           <h3 className="text-lg font-semibold text-gray-900 mb-2">Access Restricted</h3>
           <p className="text-gray-600">
-            Only CEO and Admin users can access product assignment management.
+            Only CEO, Admin, and WarehouseKeeper users can access product assignment management.
           </p>
         </div>
       </div>

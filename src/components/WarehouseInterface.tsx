@@ -15,12 +15,14 @@ import { toast } from "sonner"
 import type { Order, PendingChange } from "@/pages/Dashboard"
 import FileUpload from "@/components/FileUpload"
 import WarehouseProductsView from "@/components/WarehouseProductsView"
+import ProductAssignmentManager from "@/components/ProductAssignmentManager"
 import { api, getAuthHeaders } from "@/lib/api"
 
 interface WarehouseInterfaceProps {
   orders: Order[]
   onUpdateOrder: (orderId: string, updates: Partial<Order>) => void
   onPendingChange: (change: Omit<PendingChange, "id" | "submittedAt" | "status">) => void
+  currentUser: any // Add currentUser prop
 }
 
 interface Category {
@@ -86,7 +88,7 @@ interface ProductAssignment {
   }
 }
 
-const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange }: WarehouseInterfaceProps) => {
+const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange, currentUser }: WarehouseInterfaceProps) => {
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [shops, setShops] = useState<Shop[]>([])
@@ -409,7 +411,12 @@ const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange }: Warehous
 
     const quantity = Number.parseInt(assignmentForm.quantity)
     const product = products.find((p) => p.id === assignmentForm.productId)
-    const currentUser = JSON.parse(localStorage.getItem("currentUser") || "{}")
+
+    // Use currentUser prop instead of localStorage
+    if (!currentUser || !currentUser.id) {
+      toast.error("User information not available")
+      return
+    }
 
     if (!product) {
       toast.error("Product not found")
@@ -650,10 +657,11 @@ const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange }: Warehous
       </div>
 
       <Tabs defaultValue="products" className="w-full">
-        <TabsList className="grid w-full grid-cols-4">
+        <TabsList className="grid w-full grid-cols-5">
           <TabsTrigger value="products">Products</TabsTrigger>
           <TabsTrigger value="categories">Categories</TabsTrigger>
           <TabsTrigger value="assignments">Warehouse Products</TabsTrigger>
+          <TabsTrigger value="requests">Product Assignments</TabsTrigger>
           <TabsTrigger value="reports">Reports</TabsTrigger>
         </TabsList>
 
@@ -1235,6 +1243,21 @@ const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange }: Warehous
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="requests" className="space-y-6">
+          <ProductAssignmentManager
+            currentUser={currentUser}
+            onLogActivity={(action, details) => {
+              // Log activity through pending changes
+              onPendingChange({
+                type: "ACTIVITY_LOG",
+                description: `${action}: ${details}`,
+                data: { action, details },
+                submittedBy: currentUser.username
+              })
+            }}
+          />
         </TabsContent>
 
         <TabsContent value="reports" className="space-y-6">

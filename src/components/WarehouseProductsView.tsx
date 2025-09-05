@@ -17,6 +17,8 @@ import React, { useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
@@ -51,6 +53,17 @@ const WarehouseProductsView = ({ warehouses, currentUser }: WarehouseProductsVie
   // Modal state for warehouse products
   const [showProductsModal, setShowProductsModal] = useState(false)
 
+  // Product assignment modal state
+  const [isAssignmentModalOpen, setIsAssignmentModalOpen] = useState(false)
+  const [selectedProductForAssignment, setSelectedProductForAssignment] = useState<any>(null)
+  const [shops, setShops] = useState<any[]>([])
+  const [assignmentForm, setAssignmentForm] = useState({
+    shopId: "",
+    quantity: "",
+    reason: ""
+  })
+  const [isSubmittingAssignment, setIsSubmittingAssignment] = useState(false)
+
   // Debounce search
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -73,6 +86,30 @@ const WarehouseProductsView = ({ warehouses, currentUser }: WarehouseProductsVie
       fetchWarehouseProducts()
     }
   }, [selectedWarehouse, currentPage, pageSize, searchTerm])
+
+  // Fetch shops when component mounts
+  useEffect(() => {
+    fetchShops()
+  }, [])
+
+  // Fetch shops for assignment
+  const fetchShops = async () => {
+    try {
+      const response = await fetch(api.shops.list, {
+        method: 'GET',
+        headers: getAuthHeaders(),
+      })
+
+      if (response.ok) {
+        const data = await response.json()
+        if (data.status && data.data) {
+          setShops(data.data)
+        }
+      }
+    } catch (error) {
+      console.error('Error fetching shops:', error)
+    }
+  }
 
   const fetchWarehouseProducts = async () => {
     if (!selectedWarehouse) return
@@ -106,10 +143,32 @@ const WarehouseProductsView = ({ warehouses, currentUser }: WarehouseProductsVie
       // Support multiple payload shapes
       const container = json.data
       const incoming = container.products || container.data || container.items || container
-      const parsedProducts = incoming.map((product: any) => ({
-        ...product,
-        createdAt: new Date(product.createdAt),
-      }))
+
+      // Handle both direct product arrays and nested product structures
+      const parsedProducts = incoming.map((item: any) => {
+        // If item has a 'product' property, it's a nested structure
+        if (item.product) {
+          return {
+            ...item,
+            product: {
+              ...item.product,
+              createdAt: item.product.createdAt ? new Date(item.product.createdAt) : new Date(),
+            }
+          }
+        } else {
+          // Direct product structure (like your API response)
+          return {
+            ...item,
+            createdAt: item.createdAt ? new Date(item.createdAt) : new Date(),
+            // Add default warehouse assignment properties if missing
+            quantity: item.totalStock || 0,
+            availableQuantity: item.availableStock || 0,
+            reservedQuantity: (item.totalStock || 0) - (item.availableStock || 0),
+            warehouseId: item.warehouseId || selectedWarehouse.id,
+            productId: item.id
+          }
+        }
+      })
 
       const total = container.total ?? container.count ?? incoming.length
       const pages = container.totalPages ?? Math.max(1, Math.ceil(total / pageSize))
@@ -133,8 +192,124 @@ const WarehouseProductsView = ({ warehouses, currentUser }: WarehouseProductsVie
   }
 
   const handleAssignProduct = (product: WarehouseProduct) => {
-    // TODO: Implement product assignment logic
-    toast.info(`Assign ${product.product.name} to shop - Feature coming soon`)
+    // Handle both direct product and nested product structures
+    const productData = product.product || product
+    const productName = productData.name || 'Unknown Product'
+
+    // Set the selected product for assignment
+    setSelectedProductForAssignment({
+      id: productData.id || product.productId,
+      name: productName,
+      price: productData.price || 0,
+      totalStock: productData.totalStock || product.quantity || 0,
+      availableStock: productData.availableStock || product.availableQuantity || 0,
+      warehouseId: product.warehouseId || selectedWarehouse.id,
+      warehouseName: selectedWarehouse.name
+    })
+
+    // Open the assignment modal
+    setIsAssignmentModalOpen(true)
+  }
+
+  // Handle assignment form submission
+  const handleSubmitAssignment = async (e: React.FormEvent) => {
+    e.preventDefault()
+
+    if (!selectedProductForAssignment || !assignmentForm.shopId || !assignmentForm.quantity) {
+      toast.error("Please fill in all required fields")
+      return
+    }
+
+    const quantity = parseInt(assignmentForm.quantity)
+    if (quantity <= 0) {
+      toast.error("Quantity must be greater than 0")
+      return
+    }
+
+    if (quantity > selectedProductForAssignment.availableStock) {
+      toast.error(`Quantity cannot exceed available stock (${selectedProductForAssignment.availableStock})`)
+      return
+    }
+
+    // Check if user can directly assign (Admin/CEO) or needs to create request (WarehouseKeeper)
+    const canDirectlyAssign = ["Admin", "CEO"].includes(currentUser.role)
+
+    try {
+      setIsSubmittingAssignment(true)
+
+      if (canDirectlyAssign) {
+        // Direct assignment for Admin/CEO
+        const response = await fetch(`${api.baseURL}/product-assignments`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            productId: selectedProductForAssignment.id,
+            shopId: assignmentForm.shopId,
+            warehouseId: selectedProductForAssignment.warehouseId,
+            quantity: quantity,
+            notes: assignmentForm.reason.trim() || "Direct assignment by admin"
+          })
+        })
+
+        const data = await response.json()
+
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || 'Failed to assign product')
+        }
+
+        toast.success("Product assigned to shop successfully!")
+
+      } else {
+        // Create assignment request for WarehouseKeeper
+        if (!assignmentForm.reason.trim()) {
+          toast.error("Reason is required for assignment requests")
+          return
+        }
+
+        const response = await fetch(`${api.baseURL}/product-assignment-requests`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            productId: selectedProductForAssignment.id,
+            shopId: assignmentForm.shopId,
+            warehouseId: selectedProductForAssignment.warehouseId,
+            quantity: quantity,
+            reason: assignmentForm.reason.trim()
+          })
+        })
+
+        const data = await response.json()
+
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || 'Failed to create assignment request')
+        }
+
+        toast.success("Assignment request created successfully. Awaiting admin approval.")
+      }
+
+      // Reset form and close modal
+      setAssignmentForm({ shopId: "", quantity: "", reason: "" })
+      setIsAssignmentModalOpen(false)
+      setSelectedProductForAssignment(null)
+
+      // Refresh warehouse products to show updated stock
+      if (selectedWarehouse) {
+        fetchWarehouseProducts()
+      }
+
+    } catch (error: any) {
+      console.error('Error processing assignment:', error)
+      toast.error(error.message || 'Failed to process assignment')
+    } finally {
+      setIsSubmittingAssignment(false)
+    }
+  }
+
+  // Close assignment modal
+  const handleCloseAssignmentModal = () => {
+    setIsAssignmentModalOpen(false)
+    setSelectedProductForAssignment(null)
+    setAssignmentForm({ shopId: "", quantity: "", reason: "" })
   }
 
   return (
@@ -367,55 +542,64 @@ const WarehouseProductsView = ({ warehouses, currentUser }: WarehouseProductsVie
                       </TableCell>
                     </TableRow>
                   ) : (
-                    warehouseProducts.map((item) => (
-                      <TableRow key={`${item.warehouseId}-${item.productId}`}>
-                        <TableCell>
-                          <div className="flex items-center gap-3">
-                            <img
-                              src={item.product.image || "/logo.png"}
-                              alt={item.product.name}
-                              className="w-10 h-10 object-cover rounded"
-                              onError={(e) => {
-                                e.currentTarget.onerror = null
-                                e.currentTarget.src = "/logo.png"
-                              }}
-                            />
-                            <div>
-                              <div className="font-medium">{item.product.name}</div>
-                              <div className="text-sm text-gray-500">{item.product.description}</div>
+                    warehouseProducts.map((item) => {
+                      // Handle both direct product structure and nested product structure
+                      const product = item.product || item
+                      const warehouseId = item.warehouseId || item.warehouse?.id || 'unknown'
+                      const productId = item.productId || item.id || product.id
+
+                      return (
+                        <TableRow key={`${warehouseId}-${productId}`}>
+                          <TableCell>
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={product.image || "/logo.png"}
+                                alt={product.name || 'Product'}
+                                className="w-10 h-10 object-cover rounded"
+                                onError={(e) => {
+                                  e.currentTarget.onerror = null
+                                  e.currentTarget.src = "/logo.png"
+                                }}
+                              />
+                              <div>
+                                <div className="font-medium">{product.name || 'Unknown Product'}</div>
+                                <div className="text-sm text-gray-500">{product.description || 'No description'}</div>
+                              </div>
                             </div>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">
-                            {typeof item.product.category === 'object'
-                              ? item.product.category?.name || 'Uncategorized'
-                              : item.product.category || 'Uncategorized'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="font-medium text-green-600">
-                          ₦{item.product.price.toLocaleString()}
-                        </TableCell>
-                        <TableCell className="font-medium">{item.quantity.toLocaleString()}</TableCell>
-                        <TableCell className="text-teal-600 font-medium">
-                          {item.availableQuantity.toLocaleString()}
-                        </TableCell>
-                        <TableCell className="text-orange-600 font-medium">
-                          {item.reservedQuantity.toLocaleString()}
-                        </TableCell>
-                        <TableCell>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleAssignProduct(item)}
-                            disabled={item.availableQuantity === 0}
-                          >
-                            <Send className="h-4 w-4 mr-1" />
-                            Assign
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline">
+                              {typeof product.category === 'object'
+                                ? product.category?.name || 'Uncategorized'
+                                : product.category || 'Uncategorized'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="font-medium text-green-600">
+                            ₦{(product.price || 0).toLocaleString()}
+                          </TableCell>
+                          <TableCell className="font-medium">
+                            {(item.quantity || product.totalStock || 0).toLocaleString()}
+                          </TableCell>
+                          <TableCell className="text-teal-600 font-medium">
+                            {(item.availableQuantity || product.availableStock || 0).toLocaleString()}
+                          </TableCell>
+                          <TableCell className="text-orange-600 font-medium">
+                            {(item.reservedQuantity || 0).toLocaleString()}
+                          </TableCell>
+                          <TableCell>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleAssignProduct(item)}
+                              disabled={(item.availableQuantity || product.availableStock || 0) === 0}
+                            >
+                              <Send className="h-4 w-4 mr-1" />
+                              Assign
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })
                   )}
                 </TableBody>
               </Table>
@@ -481,6 +665,141 @@ const WarehouseProductsView = ({ warehouses, currentUser }: WarehouseProductsVie
               </div>
             )}
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Product Assignment Modal */}
+      <Dialog open={isAssignmentModalOpen} onOpenChange={handleCloseAssignmentModal}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {["Admin", "CEO"].includes(currentUser.role)
+                ? "Assign Product to Shop"
+                : "Request Product Assignment"
+              }
+            </DialogTitle>
+          </DialogHeader>
+
+          {selectedProductForAssignment && (
+            <form onSubmit={handleSubmitAssignment} className="space-y-4">
+              {/* User Role Info */}
+              {["Admin", "CEO"].includes(currentUser.role) ? (
+                <div className="bg-green-50 p-3 rounded-lg border border-green-200">
+                  <p className="text-sm text-green-800">
+                    ✅ As an {currentUser.role}, you can directly assign products to shops.
+                  </p>
+                </div>
+              ) : (
+                <div className="bg-blue-50 p-3 rounded-lg border border-blue-200">
+                  <p className="text-sm text-blue-800">
+                    📋 As a {currentUser.role}, this will create an assignment request for admin approval.
+                  </p>
+                </div>
+              )}
+
+              {/* Product Info */}
+              <div className="bg-gray-50 p-3 rounded-lg">
+                <h4 className="font-medium text-gray-900">{selectedProductForAssignment.name}</h4>
+                <p className="text-sm text-gray-600">Price: ₦{selectedProductForAssignment.price.toLocaleString()}</p>
+                <p className="text-sm text-gray-600">
+                  Available Stock: {selectedProductForAssignment.availableStock}/{selectedProductForAssignment.totalStock}
+                </p>
+                <p className="text-sm text-gray-600">Warehouse: {selectedProductForAssignment.warehouseName}</p>
+              </div>
+
+              {/* Shop Selection */}
+              <div>
+                <Label htmlFor="shopId">Shop *</Label>
+                <Select
+                  value={assignmentForm.shopId}
+                  onValueChange={(value) => setAssignmentForm(prev => ({ ...prev, shopId: value }))}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select Shop" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {shops.map((shop) => (
+                      <SelectItem key={shop.id} value={shop.id}>
+                        {shop.name} - {shop.location}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Quantity */}
+              <div>
+                <Label htmlFor="quantity">Quantity *</Label>
+                <Input
+                  id="quantity"
+                  type="number"
+                  min="1"
+                  max={selectedProductForAssignment.availableStock}
+                  value={assignmentForm.quantity}
+                  onChange={(e) => setAssignmentForm(prev => ({ ...prev, quantity: e.target.value }))}
+                  placeholder="Enter quantity to assign"
+                />
+                <p className="text-sm text-gray-500 mt-1">
+                  Maximum: {selectedProductForAssignment.availableStock}
+                </p>
+              </div>
+
+              {/* Reason - Required for WarehouseKeeper, Optional for Admin/CEO */}
+              <div>
+                <Label htmlFor="reason">
+                  {["Admin", "CEO"].includes(currentUser.role)
+                    ? "Notes (Optional)"
+                    : "Reason for Assignment *"
+                  }
+                </Label>
+                <Textarea
+                  id="reason"
+                  value={assignmentForm.reason}
+                  onChange={(e) => setAssignmentForm(prev => ({ ...prev, reason: e.target.value }))}
+                  placeholder={
+                    ["Admin", "CEO"].includes(currentUser.role)
+                      ? "Add any notes about this assignment..."
+                      : "Explain why this assignment is needed..."
+                  }
+                  rows={3}
+                />
+              </div>
+
+              {/* Submit Buttons */}
+              <div className="flex gap-2 pt-4">
+                <Button
+                  type="submit"
+                  disabled={
+                    isSubmittingAssignment ||
+                    !assignmentForm.shopId ||
+                    !assignmentForm.quantity ||
+                    (!["Admin", "CEO"].includes(currentUser.role) && !assignmentForm.reason)
+                  }
+                  className="flex-1"
+                >
+                  {isSubmittingAssignment ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                      {["Admin", "CEO"].includes(currentUser.role) ? "Assigning..." : "Creating Request..."}
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4 mr-2" />
+                      {["Admin", "CEO"].includes(currentUser.role) ? "Assign Product" : "Create Assignment Request"}
+                    </>
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleCloseAssignmentModal}
+                  disabled={isSubmittingAssignment}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
     </div>

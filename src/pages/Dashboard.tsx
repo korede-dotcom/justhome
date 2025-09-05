@@ -28,7 +28,7 @@ export type UserRole =
   | "Cashier"
   | "Packager"
   | "Storekeeper"
-  | "Warehousekeeper"
+  | "WarehouseKeeper"
   | "Customer"
 
 export interface Shop {
@@ -1307,8 +1307,8 @@ const Dashboard = () => {
         return <PackagerInterface orders={orders} onUpdateOrder={updateOrder} />
       case "Storekeeper":
         return <StorekeeperInterface orders={orders} onUpdateOrder={updateOrder} currentUser={currentUser} />
-      case "Warehousekeeper":
-        return <WarehouseInterface orders={orders} onUpdateOrder={updateOrder} onPendingChange={addPendingChange} />
+      case "WarehouseKeeper":
+        return <WarehouseInterface orders={orders} onUpdateOrder={updateOrder} onPendingChange={addPendingChange} currentUser={currentUser} />
       case "CEO":
       case "Admin":
         return (
@@ -1410,8 +1410,18 @@ const Dashboard = () => {
             currentUser={currentUser}
             pendingChanges={pendingChanges}
             onApprovePendingChange={approvePendingChange}
-            onRejectPendingChange={rejectPendingChange} 
+            onRejectPendingChange={rejectPendingChange}
             onLogActivity={logActivity}
+            dashboardStats={dashboardStats}
+            ordersLoading={ordersLoading}
+            ordersSearchTerm={ordersSearchTerm}
+            ordersCurrentPage={ordersCurrentPage}
+            ordersPageSize={ordersPageSize}
+            ordersTotalPages={ordersTotalPages}
+            ordersTotalCount={ordersTotalCount}
+            onOrdersSearchChange={(value) => setOrdersSearchTerm(value)}
+            onOrdersPageChange={setOrdersCurrentPage}
+            onOrdersPageSizeChange={setOrdersPageSize}
           />
         )
     }

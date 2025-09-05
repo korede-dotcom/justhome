@@ -48,7 +48,7 @@ interface ShopManagementProps {
 
 const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: ShopManagementProps) => {
   // Permission check for product assignment
-  const canAssignProducts = ["CEO", "Admin"].includes(currentUser.role)
+  const canAssignProducts = ["CEO", "Admin", "WarehouseKeeper"].includes(currentUser.role)
   const [isAddShopOpen, setIsAddShopOpen] = useState(false)
   const [editingShop, setEditingShop] = useState<Shop | null>(null)
   const [isEditShopOpen, setIsEditShopOpen] = useState(false)
@@ -282,7 +282,7 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
   const handleOpenProductAssignment = async (shop: Shop) => {
     // Check permissions
     if (!canAssignProducts) {
-      toast.error("You don't have permission to assign products. Only CEO and Admin users can assign products to shops.")
+      toast.error("You don't have permission to assign products. Only CEO, Admin, and WarehouseKeeper users can assign products to shops.")
       return
     }
 
@@ -305,7 +305,7 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
   const handleAssignProducts = async () => {
     // Check permissions
     if (!canAssignProducts) {
-      toast.error("You don't have permission to assign products. Only CEO and Admin users can assign products to shops.")
+      toast.error("You don't have permission to assign products. Only CEO, Admin, and WarehouseKeeper users can assign products to shops.")
       return
     }
 
@@ -369,7 +369,7 @@ const ShopManagement = ({ shops, users, currentUser, onAddShop, onUpdateShop }: 
   const handleUnassignProduct = async (shopId: string, productId: string) => {
     // Check permissions
     if (!canAssignProducts) {
-      toast.error("You don't have permission to unassign products. Only CEO and Admin users can manage product assignments.")
+      toast.error("You don't have permission to unassign products. Only CEO, Admin, and WarehouseKeeper users can manage product assignments.")
       return
     }
 

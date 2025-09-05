@@ -94,7 +94,7 @@ const WarehouseManagement = ({
     setTotalPages(Math.max(1, Math.ceil(filteredWarehouses.length / pageSize)))
   }, [filteredWarehouses, pageSize])
 
-  const availableManagers = users.filter((user) => ["Admin", "Warehousekeeper"].includes(user.role) && user.isActive)
+  const availableManagers = users.filter((user) => ["Admin", "WarehouseKeeper"].includes(user.role) && user.isActive)
 
   const handleAddWarehouse = () => {
     if (!newWarehouse.name.trim() || !newWarehouse.location.trim()) {

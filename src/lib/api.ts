@@ -2,6 +2,7 @@
 const API_BASE_URL = (import.meta as any).env?.VITE_API_BASE_URL || "http://95.169.205.185:3333"
 
 export const api = {
+  base: API_BASE_URL,
   baseURL: API_BASE_URL,
 
   // Auth endpoints
@@ -54,6 +55,7 @@ export const api = {
   // Analytics endpoints
   analytics: {
     dashboard: `${API_BASE_URL}/analytics/dashboard`,
+    complete: `${API_BASE_URL}/dashboard/complete`,
     sales: `${API_BASE_URL}/analytics/sales`,
     users: `${API_BASE_URL}/analytics/users`,
   },

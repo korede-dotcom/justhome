@@ -53,6 +53,14 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
   const [loadingUsers, setLoadingUsers] = useState(false)
   const [paginatedUsers, setPaginatedUsers] = useState<User[]>([])
   const [refreshingUsers, setRefreshingUsers] = useState(false)
+  const [warehouseSearchTerm, setWarehouseSearchTerm] = useState("")
+
+  // Warehouse assignment modal state
+  const [isWarehouseAssignmentOpen, setIsWarehouseAssignmentOpen] = useState(false)
+  const [selectedKeeper, setSelectedKeeper] = useState<User | null>(null)
+  const [keeperWarehouses, setKeeperWarehouses] = useState<string[]>([])
+  const [warehouseAssignmentSearchTerm, setWarehouseAssignmentSearchTerm] = useState("")
+  const [loadingWarehouseAssignment, setLoadingWarehouseAssignment] = useState(false)
 
   const [newUser, setNewUser] = useState({
     username: "",
@@ -61,6 +69,7 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
     role: "Attendee" as UserRole,
     shopId: "",
     warehouseId: "",
+    warehouseIds: [] as string[], // For multiple warehouse selection
     isActive: true,
   })
 
@@ -72,7 +81,7 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
     "Cashier",
     "Packager",
     "Storekeeper",
-    "Warehousekeeper",
+    "WarehouseKeeper",
   ]
 
   const canManageUsers = currentUser.role === "CEO" || currentUser.role === "Admin"
@@ -94,7 +103,175 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
   }
 
   const requiresWarehouse = (role: UserRole) => {
-    return role === "Warehousekeeper"
+    return role === "WarehouseKeeper"
+  }
+
+  // Handle role change and clear warehouse/shop selections
+  const handleRoleChange = (newRole: UserRole) => {
+    setNewUser((prev) => ({
+      ...prev,
+      role: newRole,
+      shopId: "",
+      warehouseId: "",
+      warehouseIds: [],
+    }))
+    // Clear warehouse search when role changes
+    setWarehouseSearchTerm("")
+  }
+
+  // Filter warehouses based on search term
+  const filteredWarehouses = warehouses.filter((warehouse) => {
+    if (!warehouse.isActive) return false
+    if (!warehouseSearchTerm.trim()) return true
+
+    const searchLower = warehouseSearchTerm.toLowerCase()
+    return (
+      warehouse.name.toLowerCase().includes(searchLower) ||
+      warehouse.location.toLowerCase().includes(searchLower)
+    )
+  })
+
+  // Filter warehouses for assignment modal
+  const filteredAssignmentWarehouses = warehouses.filter((warehouse) => {
+    if (!warehouse.isActive) return false
+    if (!warehouseAssignmentSearchTerm.trim()) return true
+
+    const searchLower = warehouseAssignmentSearchTerm.toLowerCase()
+    return (
+      warehouse.name.toLowerCase().includes(searchLower) ||
+      warehouse.location.toLowerCase().includes(searchLower)
+    )
+  })
+
+  // Open warehouse assignment modal
+  const handleOpenWarehouseAssignment = async (keeper: User) => {
+    if (!["CEO", "Admin"].includes(currentUser.role)) {
+      toast.error("Only CEO and Admin users can manage warehouse assignments")
+      return
+    }
+
+    setSelectedKeeper(keeper)
+    setIsWarehouseAssignmentOpen(true)
+    setLoadingWarehouseAssignment(true)
+
+    try {
+      // Fetch current warehouse assignments for the keeper using the correct endpoint
+      const response = await fetch(`${api.users.list}/${keeper.id}/managed-warehouses`, {
+        method: 'GET',
+        headers: getAuthHeaders(),
+      })
+
+      if (response.ok) {
+        const data = await response.json()
+        console.log('📦 Managed warehouses API response:', data)
+
+        // Handle nested response structure: data.data.managedWarehouses
+        const nestedData = data.data || data
+
+        if ((data.status || data.success) && nestedData.managedWarehouses) {
+          // Extract warehouse IDs from the managed warehouses response
+          const assignedWarehouseIds = nestedData.managedWarehouses.map((w: any) => w.id)
+          console.log('✅ Currently assigned warehouse IDs:', assignedWarehouseIds)
+          console.log('✅ Assigned warehouse details:', nestedData.managedWarehouses.map((w: any) => ({ id: w.id, name: w.name })))
+          setKeeperWarehouses(assignedWarehouseIds)
+        } else {
+          console.log('⚠️ No managed warehouses found in response')
+          console.log('⚠️ Response structure:', { hasStatus: !!data.status, hasSuccess: !!data.success, hasData: !!data.data, hasNestedManagedWarehouses: !!(data.data && data.data.managedWarehouses) })
+          setKeeperWarehouses([])
+        }
+      } else {
+        console.log('❌ API response not OK:', response.status, response.statusText)
+        // If endpoint doesn't exist or returns error, assume no warehouses assigned
+        setKeeperWarehouses([])
+      }
+    } catch (error) {
+      console.error('❌ Error fetching keeper warehouses:', error)
+      setKeeperWarehouses([])
+    } finally {
+      setLoadingWarehouseAssignment(false)
+    }
+  }
+
+  // Add warehouses to keeper
+  const handleAddWarehouses = async (warehouseIds: string[]) => {
+    if (!selectedKeeper || warehouseIds.length === 0) return
+
+    try {
+      setLoadingWarehouseAssignment(true)
+
+      const response = await fetch(`${api.users.list}/${selectedKeeper.id}/add-warehouses`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ warehouseIds })
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.status) {
+        throw new Error(data.message || 'Failed to add warehouses')
+      }
+
+      // Update local state
+      setKeeperWarehouses(prev => [...new Set([...prev, ...warehouseIds])])
+
+      const warehouseNames = warehouses
+        .filter(w => warehouseIds.includes(w.id))
+        .map(w => w.name)
+        .join(', ')
+
+      toast.success(`Successfully added warehouses: ${warehouseNames}`)
+
+    } catch (error: any) {
+      console.error('Error adding warehouses:', error)
+      toast.error(error.message || 'Failed to add warehouses')
+    } finally {
+      setLoadingWarehouseAssignment(false)
+    }
+  }
+
+  // Remove warehouses from keeper
+  const handleRemoveWarehouses = async (warehouseIds: string[]) => {
+    if (!selectedKeeper || warehouseIds.length === 0) return
+
+    try {
+      setLoadingWarehouseAssignment(true)
+
+      const response = await fetch(`${api.users.list}/${selectedKeeper.id}/remove-warehouses`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ warehouseIds })
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.status) {
+        throw new Error(data.message || 'Failed to remove warehouses')
+      }
+
+      // Update local state
+      setKeeperWarehouses(prev => prev.filter(id => !warehouseIds.includes(id)))
+
+      const warehouseNames = warehouses
+        .filter(w => warehouseIds.includes(w.id))
+        .map(w => w.name)
+        .join(', ')
+
+      toast.success(`Successfully removed warehouses: ${warehouseNames}`)
+
+    } catch (error: any) {
+      console.error('Error removing warehouses:', error)
+      toast.error(error.message || 'Failed to remove warehouses')
+    } finally {
+      setLoadingWarehouseAssignment(false)
+    }
+  }
+
+  // Close warehouse assignment modal
+  const handleCloseWarehouseAssignment = () => {
+    setIsWarehouseAssignmentOpen(false)
+    setSelectedKeeper(null)
+    setKeeperWarehouses([])
+    setWarehouseAssignmentSearchTerm("")
   }
 
   // Fetch products for catalog with pagination
@@ -173,18 +350,44 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
       return
     }
 
-    if (requiresWarehouse(newUser.role) && !newUser.warehouseId) {
-      toast.error("Please select a warehouse for this role")
-      return
+    if (requiresWarehouse(newUser.role)) {
+      if (newUser.role === "WarehouseKeeper") {
+        if (newUser.warehouseIds.length === 0) {
+          toast.error("Please select at least one warehouse for WarehouseKeeper role")
+          return
+        }
+      } else {
+        if (!newUser.warehouseId) {
+          toast.error("Please select a warehouse for this role")
+          return
+        }
+      }
     }
 
     try {
-      const userData = {
+      let userData: any = {
         ...newUser,
         createdBy: currentUser.username,
         shopId: requiresShop(newUser.role) ? newUser.shopId : undefined,
-        warehouseId: requiresWarehouse(newUser.role) ? newUser.warehouseId : undefined,
       }
+
+      // Handle warehouse assignment based on role
+      if (requiresWarehouse(newUser.role)) {
+        if (newUser.role === "WarehouseKeeper") {
+          userData.warehouseIds = newUser.warehouseIds
+        } else {
+          userData.warehouseId = newUser.warehouseId
+        }
+      }
+
+      // Remove unused fields to clean up the payload
+      if (newUser.role === "WarehouseKeeper") {
+        delete userData.warehouseId
+      } else {
+        delete userData.warehouseIds
+      }
+
+      console.log('👤 Creating user with data:', userData)
 
       const res = await fetch(api.users.create, {
         method: "POST",
@@ -216,6 +419,7 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
         role: "Attendee",
         shopId: "",
         warehouseId: "",
+        warehouseIds: [],
         isActive: true,
       })
       setIsAddUserOpen(false)
@@ -501,7 +705,7 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
                 <Label htmlFor="role">Role *</Label>
                 <Select
                   value={newUser.role}
-                  onValueChange={(value: UserRole) => setNewUser((prev) => ({ ...prev, role: value }))}
+                  onValueChange={(value: UserRole) => handleRoleChange(value)}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -543,24 +747,149 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
 
               {requiresWarehouse(newUser.role) && (
                 <div>
-                  <Label htmlFor="warehouseId">Warehouse *</Label>
-                  <Select
-                    value={newUser.warehouseId}
-                    onValueChange={(value) => setNewUser((prev) => ({ ...prev, warehouseId: value }))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select Warehouse" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {warehouses
-                        .filter((warehouse) => warehouse.isActive)
-                        .map((warehouse) => (
-                          <SelectItem key={warehouse.id} value={warehouse.id}>
-                            {warehouse.name} - {warehouse.location}
-                          </SelectItem>
-                        ))}
-                    </SelectContent>
-                  </Select>
+                  {newUser.role === "WarehouseKeeper" ? (
+                    // Multiple warehouse selection for WarehouseKeeper
+                    <div>
+                      <Label htmlFor="warehouseIds">Warehouses * (Multiple Selection)</Label>
+
+                      {/* Search Input */}
+                      <div className="mt-2 relative">
+                        <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                        <Input
+                          placeholder="Search warehouses by name or location..."
+                          value={warehouseSearchTerm}
+                          onChange={(e) => setWarehouseSearchTerm(e.target.value)}
+                          className="pl-10"
+                        />
+                      </div>
+
+                      {/* Warehouse List */}
+                      <div className="mt-2 space-y-2 max-h-40 overflow-y-auto border rounded-md p-3">
+                        {filteredWarehouses.length > 0 ? (
+                          filteredWarehouses.map((warehouse) => (
+                            <div key={warehouse.id} className="flex items-center space-x-2">
+                              <input
+                                type="checkbox"
+                                id={`warehouse-${warehouse.id}`}
+                                checked={newUser.warehouseIds.includes(warehouse.id)}
+                                onChange={(e) => {
+                                  const isChecked = e.target.checked
+                                  setNewUser((prev) => ({
+                                    ...prev,
+                                    warehouseIds: isChecked
+                                      ? [...prev.warehouseIds, warehouse.id]
+                                      : prev.warehouseIds.filter(id => id !== warehouse.id)
+                                  }))
+                                }}
+                                className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                              />
+                              <Label
+                                htmlFor={`warehouse-${warehouse.id}`}
+                                className="text-sm font-normal cursor-pointer"
+                              >
+                                {warehouse.name} - {warehouse.location}
+                              </Label>
+                            </div>
+                          ))
+                        ) : (
+                          <div className="text-sm text-gray-500 text-center py-4">
+                            {warehouseSearchTerm.trim()
+                              ? `No warehouses found matching "${warehouseSearchTerm}"`
+                              : "No active warehouses available"
+                            }
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Selection Summary */}
+                      <div className="mt-2 flex items-center justify-between text-sm text-gray-600">
+                        <div>
+                          {newUser.warehouseIds.length > 0 && (
+                            <span>Selected: {newUser.warehouseIds.length} warehouse{newUser.warehouseIds.length !== 1 ? 's' : ''}</span>
+                          )}
+                        </div>
+                        <div>
+                          {warehouseSearchTerm.trim() && (
+                            <span>Showing {filteredWarehouses.length} of {warehouses.filter(w => w.isActive).length} warehouses</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Quick Actions */}
+                      {filteredWarehouses.length > 1 && (
+                        <div className="mt-2 flex gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              const visibleWarehouseIds = filteredWarehouses.map(w => w.id)
+                              setNewUser((prev) => ({
+                                ...prev,
+                                warehouseIds: [...new Set([...prev.warehouseIds, ...visibleWarehouseIds])]
+                              }))
+                            }}
+                            className="text-xs"
+                          >
+                            Select All Visible
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              const visibleWarehouseIds = filteredWarehouses.map(w => w.id)
+                              setNewUser((prev) => ({
+                                ...prev,
+                                warehouseIds: prev.warehouseIds.filter(id => !visibleWarehouseIds.includes(id))
+                              }))
+                            }}
+                            className="text-xs"
+                          >
+                            Deselect All Visible
+                          </Button>
+                          {newUser.warehouseIds.length > 0 && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setNewUser((prev) => ({
+                                  ...prev,
+                                  warehouseIds: []
+                                }))
+                              }}
+                              className="text-xs text-red-600 hover:text-red-700"
+                            >
+                              Clear All
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    // Single warehouse selection for other roles
+                    <div>
+                      <Label htmlFor="warehouseId">Warehouse *</Label>
+                      <Select
+                        value={newUser.warehouseId}
+                        onValueChange={(value) => setNewUser((prev) => ({ ...prev, warehouseId: value }))}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select Warehouse" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {warehouses
+                            .filter((warehouse) => warehouse.isActive)
+                            .map((warehouse) => (
+                              <SelectItem key={warehouse.id} value={warehouse.id}>
+                                {warehouse.name} - {warehouse.location}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
                 </div>
               )}
               <div className="flex items-center space-x-2">
@@ -787,14 +1116,26 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
                       )}
                     </TableCell>
                     <TableCell>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleEditUser(user)}
-                        disabled={user.id === currentUser.id}
-                      >
-                        <Edit className="h-4 w-4" />
-                      </Button>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleEditUser(user)}
+                          disabled={user.id === currentUser.id}
+                        >
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                        {user.role === "WarehouseKeeper" && ["CEO", "Admin"].includes(currentUser.role) && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleOpenWarehouseAssignment(user)}
+                            title="Manage Warehouses"
+                          >
+                            <Package className="h-4 w-4" />
+                          </Button>
+                        )}
+                      </div>
                     </TableCell>
                   </TableRow>
                   ))
@@ -1120,6 +1461,282 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
           </Card>
         </TabsContent>
         </Tabs>
+
+        {/* Warehouse Assignment Dialog */}
+        <Dialog open={isWarehouseAssignmentOpen} onOpenChange={handleCloseWarehouseAssignment}>
+          <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Package className="h-5 w-5 text-blue-600" />
+                Manage Warehouses for {selectedKeeper?.fullName} ({selectedKeeper?.username})
+                {loadingWarehouseAssignment && (
+                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                )}
+              </DialogTitle>
+            </DialogHeader>
+
+            {selectedKeeper && (
+              <div className="space-y-6">
+                {/* Search */}
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+                  <Input
+                    placeholder="Search warehouses by name or location..."
+                    value={warehouseAssignmentSearchTerm}
+                    onChange={(e) => setWarehouseAssignmentSearchTerm(e.target.value)}
+                    className="pl-10"
+                  />
+                </div>
+
+                {/* Loading State */}
+                {loadingWarehouseAssignment && (
+                  <div className="flex flex-col items-center justify-center py-12">
+                    <Loader2 className="h-12 w-12 animate-spin text-blue-600 mb-4" />
+                    <div className="text-center">
+                      <h4 className="text-lg font-medium text-gray-900 mb-2">Loading Warehouse Assignments</h4>
+                      <p className="text-gray-600">Fetching current warehouse assignments for {selectedKeeper?.fullName}...</p>
+                      <div className="mt-4 bg-blue-50 p-3 rounded-lg">
+                        <p className="text-sm text-blue-700">
+                          📦 Checking which warehouses are currently managed by this user
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Warehouse List */}
+                {!loadingWarehouseAssignment && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-lg font-semibold">Available Warehouses</h4>
+                      <div className="text-sm text-gray-600">
+                        {keeperWarehouses.length} warehouse{keeperWarehouses.length !== 1 ? 's' : ''} assigned
+                      </div>
+                    </div>
+
+                    {/* Debug Information - Remove in production */}
+                    {process.env.NODE_ENV === 'development' && (
+                      <div className="bg-yellow-50 border border-yellow-200 p-3 rounded-lg text-xs">
+                        <details>
+                          <summary className="cursor-pointer font-medium text-yellow-800">Debug Info (Dev Only)</summary>
+                          <div className="mt-2 space-y-1 text-yellow-700">
+                            <div><strong>Assigned Warehouse IDs:</strong> [{keeperWarehouses.join(', ')}]</div>
+                            <div><strong>Total Available Warehouses:</strong> {warehouses.length}</div>
+                            <div><strong>Filtered Warehouses:</strong> {filteredAssignmentWarehouses.length}</div>
+                            <div><strong>Sample Warehouse IDs:</strong> [{warehouses.slice(0, 3).map(w => w.id).join(', ')}...]</div>
+                          </div>
+                        </details>
+                      </div>
+                    )}
+
+                    {/* Warehouse Grid */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-96 overflow-y-auto border rounded-md p-4">
+                      {filteredAssignmentWarehouses.length > 0 ? (
+                        filteredAssignmentWarehouses.map((warehouse) => {
+                          const isAssigned = keeperWarehouses.includes(warehouse.id)
+
+                          // Debug logging for warehouse matching
+                          if (process.env.NODE_ENV === 'development') {
+                            console.log(`🔍 Warehouse ${warehouse.name} (${warehouse.id}): isAssigned = ${isAssigned}`)
+                          }
+
+                          return (
+                            <div
+                              key={warehouse.id}
+                              className={`p-4 border-2 rounded-lg transition-all duration-200 ${
+                                isAssigned
+                                  ? 'bg-blue-50 border-blue-300 shadow-md'
+                                  : 'bg-gray-50 border-gray-200 hover:bg-gray-100 hover:border-gray-300'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between">
+                                <div className="flex-1">
+                                  <div className="flex items-center gap-2 mb-1">
+                                    <h5 className="font-medium text-gray-900">{warehouse.name}</h5>
+                                    {isAssigned && (
+                                      <Badge variant="default" className="text-xs bg-blue-600">
+                                        Currently Assigned
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <p className="text-sm text-gray-600">{warehouse.location}</p>
+                                  {warehouse.description && (
+                                    <p className="text-xs text-gray-500 mt-1">{warehouse.description}</p>
+                                  )}
+                                  {isAssigned && (
+                                    <div className="mt-2 text-xs text-blue-700 bg-blue-100 px-2 py-1 rounded">
+                                      ✓ This warehouse is currently managed by {selectedKeeper?.fullName}
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2 ml-3">
+                                  {isAssigned ? (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => handleRemoveWarehouses([warehouse.id])}
+                                      disabled={loadingWarehouseAssignment}
+                                      className="text-red-600 hover:text-red-700 border-red-200 hover:border-red-300"
+                                    >
+                                      {loadingWarehouseAssignment ? (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      ) : (
+                                        "Remove"
+                                      )}
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => handleAddWarehouses([warehouse.id])}
+                                      disabled={loadingWarehouseAssignment}
+                                      className="text-blue-600 hover:text-blue-700 border-blue-200 hover:border-blue-300"
+                                    >
+                                      {loadingWarehouseAssignment ? (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      ) : (
+                                        "Add"
+                                      )}
+                                    </Button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          )
+                        })
+                      ) : (
+                        <div className="col-span-full text-center py-8 text-gray-500">
+                          {warehouseAssignmentSearchTerm.trim()
+                            ? `No warehouses found matching "${warehouseAssignmentSearchTerm}"`
+                            : "No active warehouses available"
+                          }
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Bulk Actions */}
+                    {filteredAssignmentWarehouses.length > 1 && (
+                      <div className="flex gap-2 pt-4 border-t">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            const unassignedIds = filteredAssignmentWarehouses
+                              .filter(w => !keeperWarehouses.includes(w.id))
+                              .map(w => w.id)
+                            if (unassignedIds.length > 0) {
+                              handleAddWarehouses(unassignedIds)
+                            }
+                          }}
+                          disabled={loadingWarehouseAssignment ||
+                            filteredAssignmentWarehouses.every(w => keeperWarehouses.includes(w.id))}
+                          className="text-blue-600 hover:text-blue-700"
+                        >
+                          Add All Visible
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            const assignedIds = filteredAssignmentWarehouses
+                              .filter(w => keeperWarehouses.includes(w.id))
+                              .map(w => w.id)
+                            if (assignedIds.length > 0) {
+                              handleRemoveWarehouses(assignedIds)
+                            }
+                          }}
+                          disabled={loadingWarehouseAssignment ||
+                            filteredAssignmentWarehouses.every(w => !keeperWarehouses.includes(w.id))}
+                          className="text-red-600 hover:text-red-700"
+                        >
+                          Remove All Visible
+                        </Button>
+                        {keeperWarehouses.length > 0 && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleRemoveWarehouses(keeperWarehouses)}
+                            disabled={loadingWarehouseAssignment}
+                            className="text-red-600 hover:text-red-700"
+                          >
+                            Remove All Assignments
+                          </Button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Summary */}
+                    <div className="bg-gray-50 p-4 rounded-lg">
+                      <h5 className="font-medium text-gray-900 mb-3">Assignment Summary</h5>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div className="bg-white p-3 rounded border">
+                          <div className="text-2xl font-bold text-blue-600">{keeperWarehouses.length}</div>
+                          <div className="text-sm text-gray-600">Currently Assigned</div>
+                          <div className="text-xs text-gray-500 mt-1">
+                            to {selectedKeeper.fullName}
+                          </div>
+                        </div>
+                        <div className="bg-white p-3 rounded border">
+                          <div className="text-2xl font-bold text-green-600">
+                            {warehouses.filter(w => w.isActive && !keeperWarehouses.includes(w.id)).length}
+                          </div>
+                          <div className="text-sm text-gray-600">Available to Assign</div>
+                          <div className="text-xs text-gray-500 mt-1">
+                            active warehouses
+                          </div>
+                        </div>
+                        <div className="bg-white p-3 rounded border">
+                          <div className="text-2xl font-bold text-gray-600">
+                            {warehouses.filter(w => w.isActive).length}
+                          </div>
+                          <div className="text-sm text-gray-600">Total Active</div>
+                          <div className="text-xs text-gray-500 mt-1">
+                            warehouses in system
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Currently Assigned Warehouses List */}
+                      {keeperWarehouses.length > 0 && (
+                        <div className="mt-4 pt-3 border-t">
+                          <h6 className="font-medium text-gray-800 mb-2">Currently Assigned Warehouses:</h6>
+                          <div className="flex flex-wrap gap-2">
+                            {warehouses
+                              .filter(w => keeperWarehouses.includes(w.id))
+                              .map(warehouse => (
+                                <Badge key={warehouse.id} variant="default" className="bg-blue-100 text-blue-800">
+                                  {warehouse.name} - {warehouse.location}
+                                </Badge>
+                              ))
+                            }
+                          </div>
+                        </div>
+                      )}
+
+                      {/* No Assignments Message */}
+                      {keeperWarehouses.length === 0 && (
+                        <div className="mt-4 pt-3 border-t">
+                          <div className="text-center text-gray-500 py-2">
+                            <Package className="h-8 w-8 mx-auto mb-2 text-gray-400" />
+                            <p className="text-sm">No warehouses currently assigned to {selectedKeeper.fullName}</p>
+                            <p className="text-xs text-gray-400 mt-1">Use the "Add" buttons above to assign warehouses</p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Dialog Actions */}
+                <div className="flex justify-end gap-2 pt-4 border-t">
+                  <Button variant="outline" onClick={handleCloseWarehouseAssignment}>
+                    Close
+                  </Button>
+                </div>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
       </div>
     </div>
   )

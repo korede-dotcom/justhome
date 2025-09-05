@@ -521,7 +521,7 @@ Timestamp: ${new Date().toLocaleString()}
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-blue-600">Storekeeper Dashboard</h1>
+          <h1 className="text-3xl font-bold text-blue-600">Floor Manager Dashboard</h1>
           <p className="text-muted-foreground">Manage deliveries and warehouse assignments</p>
         </div>
         <div className="flex items-center gap-2">
