@@ -520,6 +520,50 @@ const AdminInterface = ({
     }
   }
 
+  // Handle warehouse update with PATCH - only send modified fields
+  const handleUpdateWarehouse = async (warehouseId: string, updates: Partial<WarehouseType>) => {
+    try {
+      // If no fields were modified, don't make API call
+      if (Object.keys(updates).length === 0) {
+        toast.info("No changes detected")
+        return
+      }
+
+      // Log what fields are being updated for debugging
+      console.log('AdminInterface - Updating warehouse fields:', {
+        warehouseId,
+        modifiedFields: updates
+      })
+
+      // Make PATCH request with only modified fields
+      const res = await fetch(api.warehouses.update(warehouseId), {
+        method: "PATCH",
+        headers: getAuthHeaders(),
+        body: JSON.stringify(updates),
+      })
+
+      if (!res.ok) {
+        const err = await res.json()
+        throw new Error(err.message || "Failed to update warehouse")
+      }
+
+      // Show success message with details of what was updated
+      const updatedFieldNames = Object.keys(updates).join(", ")
+      toast.success(`Warehouse updated successfully! Updated fields: ${updatedFieldNames}`)
+
+      // Update local state
+      setWarehouses(prev => prev.map(warehouse =>
+        warehouse.id === warehouseId
+          ? { ...warehouse, ...updates }
+          : warehouse
+      ))
+
+    } catch (error: any) {
+      console.error('Error updating warehouse:', error)
+      toast.error(error.message || "Failed to update warehouse")
+    }
+  }
+
   // Fetch comprehensive dashboard statistics
   const fetchDashboardStats = async () => {
     try {
@@ -2305,7 +2349,7 @@ const AdminInterface = ({
             users={[]}
             currentUser={currentUser}
             onAddWarehouse={() => {}}
-            onUpdateWarehouse={() => {}}
+            onUpdateWarehouse={handleUpdateWarehouse}
           />
         </TabsContent>
 

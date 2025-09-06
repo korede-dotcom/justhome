@@ -32,6 +32,7 @@ const WarehouseManagement = ({
 }: WarehouseManagementProps) => {
   const [isAddWarehouseOpen, setIsAddWarehouseOpen] = useState(false)
   const [editingWarehouse, setEditingWarehouse] = useState<WarehouseType | null>(null)
+  const [originalWarehouse, setOriginalWarehouse] = useState<WarehouseType | null>(null)
   const [isEditWarehouseOpen, setIsEditWarehouseOpen] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
   const [searchLocal, setSearchLocal] = useState("")
@@ -122,15 +123,75 @@ const WarehouseManagement = ({
   }
 
   const handleEditWarehouse = (warehouse: WarehouseType) => {
-    setEditingWarehouse(warehouse)
+    // Store both the original and editable copies
+    setOriginalWarehouse({ ...warehouse })
+    setEditingWarehouse({ ...warehouse })
     setIsEditWarehouseOpen(true)
   }
 
   const handleUpdateWarehouse = () => {
-    if (!editingWarehouse) return
+    if (!editingWarehouse || !originalWarehouse) return
 
-    onUpdateWarehouse(editingWarehouse.id, editingWarehouse)
+    // Compare fields and build payload with only modified fields
+    const modifiedFields: Partial<WarehouseType> = {}
+    const fieldsToCheck = ['name', 'location', 'description', 'managerId', 'isActive'] as const
+
+    for (const field of fieldsToCheck) {
+      const newValue = editingWarehouse[field]
+      const originalValue = originalWarehouse[field]
+
+      // Handle different field types with proper comparison
+      if (field === 'description') {
+        const newDesc = newValue?.trim() || undefined
+        const originalDesc = originalValue?.trim() || undefined
+        if (newDesc !== originalDesc) {
+          modifiedFields[field] = newDesc
+        }
+      } else if (field === 'managerId') {
+        const newManagerId = newValue === "none" || !newValue ? undefined : newValue
+        const originalManagerId = originalValue || undefined
+        if (newManagerId !== originalManagerId) {
+          modifiedFields[field] = newManagerId
+        }
+      } else if (field === 'name' || field === 'location') {
+        const newVal = (newValue as string)?.trim()
+        const originalVal = (originalValue as string)?.trim()
+        if (newVal !== originalVal) {
+          modifiedFields[field] = newVal
+        }
+      } else if (field === 'isActive') {
+        if (newValue !== originalValue) {
+          modifiedFields[field] = newValue
+        }
+      }
+    }
+
+    // Log what fields are being updated for debugging
+    console.log('WarehouseManagement - Modified fields:', {
+      warehouseId: editingWarehouse.id,
+      modifiedFields,
+      originalWarehouse: {
+        name: originalWarehouse.name,
+        location: originalWarehouse.location,
+        description: originalWarehouse.description,
+        managerId: originalWarehouse.managerId,
+        isActive: originalWarehouse.isActive
+      },
+      editingWarehouse: {
+        name: editingWarehouse.name,
+        location: editingWarehouse.location,
+        description: editingWarehouse.description,
+        managerId: editingWarehouse.managerId,
+        isActive: editingWarehouse.isActive
+      }
+    })
+
+    // Only send modified fields to parent component
+    onUpdateWarehouse(editingWarehouse.id, modifiedFields)
+
+    // Reset state
     setEditingWarehouse(null)
+    setOriginalWarehouse(null)
     setIsEditWarehouseOpen(false)
   }
 
@@ -594,7 +655,11 @@ const WarehouseManagement = ({
                 <Label htmlFor="editIsActive">Active Warehouse</Label>
               </div>
               <div className="flex gap-2 justify-end">
-                <Button variant="outline" onClick={() => setIsEditWarehouseOpen(false)}>
+                <Button variant="outline" onClick={() => {
+                  setIsEditWarehouseOpen(false)
+                  setEditingWarehouse(null)
+                  setOriginalWarehouse(null)
+                }}>
                   Cancel
                 </Button>
                 <Button onClick={handleUpdateWarehouse}>Update Warehouse</Button>
