@@ -19,6 +19,7 @@ import ShopManagement from "@/components/ShopManagement"
 import WarehouseManagement from "@/components/WarehouseManagement"
 import ReportsInterface from "@/components/ReportsInterface"
 import { api, getAuthHeaders } from "@/lib/api"
+import useAutoLogout from "@/hooks/useAutoLogout"
 
 export type UserRole =
   | "CEO"
@@ -549,6 +550,36 @@ const Dashboard = () => {
       }
     }
     return "User"
+  })
+
+  // Auto-logout functionality
+  const handleLogout = () => {
+    console.log('🔒 Logging out user due to inactivity...')
+
+    // Clear user data from localStorage
+    localStorage.removeItem("currentUser")
+    localStorage.removeItem("authToken")
+
+    // Log the activity
+    logActivity("USER_LOGOUT", "User logged out due to inactivity")
+
+    // Redirect to login page
+    if (typeof window !== 'undefined') {
+      window.location.href = '/login'
+    }
+  }
+
+  const handleLogoutWarning = () => {
+    console.log('⚠️ Auto-logout warning triggered')
+    logActivity("LOGOUT_WARNING", "User received inactivity warning")
+  }
+
+  // Initialize auto-logout with 30 minutes timeout and 5 minutes warning
+  useAutoLogout({
+    timeout: 30 * 60 * 1000, // 30 minutes
+    warningTime: 5 * 60 * 1000, // 5 minutes warning
+    onLogout: handleLogout,
+    onWarning: handleLogoutWarning
   })
 
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([])

@@ -564,6 +564,52 @@ const AdminInterface = ({
     }
   }
 
+  // Handle user creation with auto-refresh
+  const handleAddUser = async (userData: any) => {
+    try {
+      console.log('AdminInterface - User created, refreshing data...')
+
+      // Log the activity if onLogActivity is available
+      if (onLogActivity) {
+        onLogActivity("USER_CREATED", `Created new user: ${userData.username} (${userData.role})`)
+      }
+
+      // Auto-refresh relevant data
+      await Promise.all([
+        fetchWarehouses(), // Refresh warehouses in case new WarehouseKeeper was created
+        fetchDashboardStats() // Refresh dashboard stats
+      ])
+
+      toast.success("User created and data refreshed successfully!")
+    } catch (error: any) {
+      console.error('Error refreshing data after user creation:', error)
+      toast.error("User created but failed to refresh data")
+    }
+  }
+
+  // Handle user update with auto-refresh
+  const handleUpdateUser = async (userId: string, updates: any) => {
+    try {
+      console.log('AdminInterface - User updated, refreshing data...')
+
+      // Log the activity if onLogActivity is available
+      if (onLogActivity) {
+        onLogActivity("USER_UPDATED", `Updated user: ${userId}`)
+      }
+
+      // Auto-refresh relevant data
+      await Promise.all([
+        fetchWarehouses(), // Refresh warehouses in case user role/assignments changed
+        fetchDashboardStats() // Refresh dashboard stats
+      ])
+
+      toast.success("User updated and data refreshed successfully!")
+    } catch (error: any) {
+      console.error('Error refreshing data after user update:', error)
+      toast.error("User updated but failed to refresh data")
+    }
+  }
+
   // Fetch comprehensive dashboard statistics
   const fetchDashboardStats = async () => {
     try {
@@ -2328,8 +2374,8 @@ const AdminInterface = ({
             shops={[]}
             warehouses={warehouses}
             currentUser={currentUser}
-            onAddUser={() => {}}
-            onUpdateUser={() => {}}
+            onAddUser={handleAddUser}
+            onUpdateUser={handleUpdateUser}
           />
         </TabsContent>
 

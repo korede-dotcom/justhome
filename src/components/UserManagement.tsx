@@ -365,26 +365,28 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
     }
 
     try {
+      // Build clean payload with only required fields
       let userData: any = {
-        ...newUser,
+        username: newUser.username,
+        email: newUser.email,
+        fullName: newUser.fullName,
+        role: newUser.role,
+        isActive: newUser.isActive,
         createdBy: currentUser.username,
-        shopId: requiresShop(newUser.role) ? newUser.shopId : undefined,
       }
 
-      // Handle warehouse assignment based on role
+      // Add shop assignment for shop-based roles
+      if (requiresShop(newUser.role)) {
+        userData.shopId = newUser.shopId
+      }
+
+      // Add warehouse assignment for warehouse-based roles
       if (requiresWarehouse(newUser.role)) {
         if (newUser.role === "WarehouseKeeper") {
           userData.warehouseIds = newUser.warehouseIds
         } else {
           userData.warehouseId = newUser.warehouseId
         }
-      }
-
-      // Remove unused fields to clean up the payload
-      if (newUser.role === "WarehouseKeeper") {
-        delete userData.warehouseId
-      } else {
-        delete userData.warehouseIds
       }
 
       console.log('👤 Creating user with data:', userData)
@@ -411,6 +413,16 @@ const UserManagement = ({ users, shops, warehouses, currentUser, onAddUser, onUp
 
       // Call the parent callback to refresh the user list
       onAddUser(userData)
+
+      // Auto-refresh the paginated user list to show the new user
+      console.log('🔄 Auto-refreshing user list after creation...')
+      try {
+        await fetchPaginatedUsers(1, usersPageSize) // Go to first page to see new user
+        setUsersCurrentPage(1) // Reset to first page
+        console.log('✅ User list refreshed successfully after creation')
+      } catch (refreshError) {
+        console.error('❌ Error refreshing user list after creation:', refreshError)
+      }
 
       setNewUser({
         username: "",
