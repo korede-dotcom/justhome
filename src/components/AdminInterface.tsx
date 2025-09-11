@@ -325,81 +325,195 @@ const AdminInterface = ({
         <head>
           <title>Order Receipt - ${order.receiptId}</title>
           <style>
-            body { font-family: Arial, sans-serif; margin: 20px; }
-            .header { text-align: center; border-bottom: 2px solid #000; padding-bottom: 15px; margin-bottom: 20px; }
-            .logo { margin-bottom: 10px; }
-            .logo img { max-width: 150px; height: auto; }
-            .company-name { font-size: 24px; font-weight: bold; color: #2563eb; margin-bottom: 5px; }
-            .company-tagline { font-size: 14px; color: #666; margin-bottom: 10px; }
-            .order-info { margin-bottom: 20px; }
-            .products { margin-bottom: 20px; }
-            .products table { width: 100%; border-collapse: collapse; }
-            .products th, .products td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-            .products th { background-color: #f2f2f2; }
-            .total { text-align: right; font-weight: bold; font-size: 18px; }
-            .footer { margin-top: 30px; text-align: center; font-size: 12px; color: #666; }
-            .receipt-title { font-size: 20px; font-weight: bold; margin: 10px 0; }
-            .receipt-id { font-size: 16px; color: #666; }
+            /* Thermal Printer Styles - 58mm width */
+            @media print {
+              @page {
+                size: 58mm auto;
+                margin: 0;
+              }
+            }
+
+            body {
+              font-family: 'Courier New', monospace;
+              font-size: 11px;
+              line-height: 1.2;
+              margin: 0;
+              padding: 0;
+              background: white;
+              color: black;
+              display: flex;
+              justify-content: center;
+              align-items: flex-start;
+              min-height: 100vh;
+            }
+
+            .receipt {
+              width: 54mm;
+              max-width: 54mm;
+              margin: 0 auto;
+              padding: 2mm;
+              box-sizing: border-box;
+            }
+
+            .logo {
+              display: block;
+              margin: 0 auto 2mm auto;
+              max-width: 40mm;
+              height: auto;
+              max-height: 15mm;
+            }
+
+            .center {
+              text-align: center;
+            }
+
+            .bold {
+              font-weight: bold;
+            }
+
+            .large {
+              font-size: 14px;
+              font-weight: bold;
+            }
+
+            .separator {
+              border-top: 1px dashed black;
+              margin: 3px 0;
+              width: 100%;
+            }
+
+            .row {
+              display: flex;
+              justify-content: space-between;
+              margin: 1px 0;
+            }
+
+            .item-line {
+              margin: 1px 0;
+            }
+
+            .total-line {
+              border-top: 1px dashed black;
+              margin-top: 3px;
+              padding-top: 2px;
+            }
           </style>
         </head>
         <body>
-          <div class="header">
-            <div class="logo">
-              <img src="/logo.png" alt="Company Logo" onerror="this.style.display='none'" />
+          <div class="receipt">
+            <!-- Header with Logo -->
+            <div class="center">
+              <img src="/logo.png" alt="Logo" class="logo" onerror="this.style.display='none'" />
             </div>
-            <div class="company-name">JustHome</div>
-            <div class="company-tagline">Quality Furniture & Home Solutions</div>
-            <div class="receipt-title">Order Receipt</div>
-            <div class="receipt-id">Receipt ID: ${order.receiptId}</div>
-          </div>
+            <div class="center large">
+              JUSTHOME
+            </div>
+            <div class="center">
+              Quality Furniture & Home Solutions
+            </div>
+            <div class="center">
+              Tel: +234 123 456 7890
+            </div>
+            <div class="center">
+              info@justhome.com
+            </div>
 
-          <div class="order-info">
-            <p><strong>Customer:</strong> ${order.customerName}</p>
-            <p><strong>Phone:</strong> ${order.customerPhone || 'N/A'}</p>
-            <p><strong>Order Date:</strong> ${new Date(order.createdAt).toLocaleDateString()}</p>
-            <p><strong>Status:</strong> ${order.status}</p>
-            <p><strong>Payment Status:</strong> ${order.paymentStatus}</p>
-            ${order.attendee ? `<p><strong>Attendee:</strong> ${order.attendee.fullName}</p>` : ''}
-            ${order.packager ? `<p><strong>Packager:</strong> ${order.packager.fullName}</p>` : ''}
-          </div>
+            <div class="separator"></div>
 
-          <div class="products">
-            <h3>Products</h3>
-            <table>
-              <thead>
-                <tr>
-                  <th>Product</th>
-                  <th>Quantity</th>
-                  <th>Price</th>
-                  <th>Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${order.products?.map(product => `
-                  <tr>
-                    <td>${product.name}</td>
-                    <td>${product.quantity}</td>
-                    <td>₦${(product.price || 0).toLocaleString()}</td>
-                    <td>₦${((product.price || 0) * (product.quantity || 1)).toLocaleString()}</td>
-                  </tr>
-                `).join('') || '<tr><td colspan="4">No products</td></tr>'}
-              </tbody>
-            </table>
-          </div>
+            <!-- Receipt Info -->
+            <div class="center bold">
+              ORDER RECEIPT
+            </div>
+            <div class="row">
+              <span>Receipt #:</span>
+              <span>${order.receiptId}</span>
+            </div>
+            <div class="row">
+              <span>Date:</span>
+              <span>${new Date(order.createdAt).toLocaleDateString()}</span>
+            </div>
+            <div class="row">
+              <span>Time:</span>
+              <span>${new Date(order.createdAt).toLocaleTimeString()}</span>
+            </div>
 
-          <div class="total">
-            <p>Total Amount: ₦${order.totalAmount.toLocaleString()}</p>
-            <p>Paid Amount: ₦${(order.paidAmount || 0).toLocaleString()}</p>
-            <p>Balance: ₦${(order.balanceAmount || 0).toLocaleString()}</p>
-          </div>
+            <div class="separator"></div>
 
-          <div class="footer">
-            <div style="border-top: 1px solid #ddd; padding-top: 15px; margin-top: 20px;">
-              <p><strong>JustHome - Quality Furniture & Home Solutions</strong></p>
-              <p>📧 info@justhome.com | 📞 +234-XXX-XXX-XXXX</p>
-              <p>🌐 www.justhome.com | 📍 Lagos, Nigeria</p>
-              <p style="margin-top: 10px; font-style: italic;">Thank you for choosing JustHome!</p>
-              <p style="font-size: 10px; color: #999;">Generated on ${new Date().toLocaleString()}</p>
+            <!-- Customer Info -->
+            <div class="bold">CUSTOMER:</div>
+            <div>${order.customerName}</div>
+            <div>${order.customerPhone || 'No phone'}</div>
+            <div class="row">
+              <span>Status:</span>
+              <span>${order.status.toUpperCase()}</span>
+            </div>
+            <div class="row">
+              <span>Payment:</span>
+              <span>${order.paymentStatus.toUpperCase()}</span>
+            </div>
+
+            <div class="separator"></div>
+
+            <!-- Items -->
+            <div class="bold">ITEMS:</div>
+            ${(order.products || order.OrderItem || []).map(item => {
+              const product = item.product || item;
+              const quantity = item.quantity || product.quantity || 1;
+              const price = product.price || 0;
+              return `
+              <div class="item-line">
+                <div>${product.name}</div>
+                <div class="row">
+                  <span>${quantity} x ₦${price.toLocaleString()}</span>
+                  <span>₦${(price * quantity).toLocaleString()}</span>
+                </div>
+              </div>
+              `;
+            }).join('') || '<div>No products</div>'}
+
+            <div class="separator"></div>
+
+            <!-- Totals -->
+            <div class="row total-line bold">
+              <span>TOTAL:</span>
+              <span>₦${order.totalAmount.toLocaleString()}</span>
+            </div>
+            <div class="row">
+              <span>Paid:</span>
+              <span>₦${(order.paidAmount || 0).toLocaleString()}</span>
+            </div>
+            ${(order.balanceAmount || 0) > 0 ? `
+            <div class="row">
+              <span>Balance:</span>
+              <span>₦${(order.balanceAmount || 0).toLocaleString()}</span>
+            </div>` : ''}
+
+            <div class="separator"></div>
+
+            <!-- Staff Info -->
+            <div class="bold">STAFF:</div>
+            ${order.attendee ? `<div>Attendee: ${order.attendee.fullName}</div>` : ''}
+            ${order.packager ? `<div>Packager: ${order.packager.fullName}</div>` : ''}
+            ${order.receptionist ? `<div>Receptionist: ${order.receptionist.fullName}</div>` : ''}
+            ${order.storekeeper ? `<div>Storekeeper: ${order.storekeeper.fullName}</div>` : ''}
+
+            <div class="separator"></div>
+
+            <!-- Footer -->
+            <div class="center">
+              <div class="bold">THANK YOU!</div>
+              <div>Generated: ${new Date().toLocaleString()}</div>
+            </div>
+
+            <div class="separator"></div>
+            <div class="center">
+              Thank you for choosing
+            </div>
+            <div class="center">
+              JustHome!
+            </div>
+            <div class="center">
+              info@justhome.com
             </div>
           </div>
         </body>
