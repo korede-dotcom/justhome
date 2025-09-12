@@ -63,6 +63,7 @@ import WarehouseManagement from "./WarehouseManagement"
 import ReportsInterface from "./ReportsInterface"
 import ProductAssignmentManager from "./ProductAssignmentManager"
 import FileUpload from "./FileUpload"
+import ReceiptGenerator from "./ReceiptGenerator"
 import type { Order, UserRole, PendingChange, Warehouse as WarehouseType, User, DashboardStats } from "@/pages/Dashboard"
 
 interface AdminInterfaceProps {
@@ -311,227 +312,7 @@ const AdminInterface = ({
     }
   }
 
-  const printOrder = (order: Order) => {
-    try {
-      const printWindow = window.open('', '_blank')
-      if (!printWindow) {
-        toast.error('Please allow popups to print orders')
-        return
-      }
 
-      const printContent = `
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <title>Order Receipt - ${order.receiptId}</title>
-          <style>
-            /* Thermal Printer Styles - 58mm width */
-            @media print {
-              @page {
-                size: 58mm auto;
-                margin: 0;
-              }
-            }
-
-            body {
-              font-family: 'Courier New', monospace;
-              font-size: 11px;
-              line-height: 1.2;
-              margin: 0;
-              padding: 0;
-              background: white;
-              color: black;
-              display: flex;
-              justify-content: center;
-              align-items: flex-start;
-              min-height: 100vh;
-            }
-
-            .receipt {
-              width: 54mm;
-              max-width: 54mm;
-              margin: 0 auto;
-              padding: 2mm;
-              box-sizing: border-box;
-            }
-
-            .logo {
-              display: block;
-              margin: 0 auto 2mm auto;
-              max-width: 40mm;
-              height: auto;
-              max-height: 15mm;
-            }
-
-            .center {
-              text-align: center;
-            }
-
-            .bold {
-              font-weight: bold;
-            }
-
-            .large {
-              font-size: 14px;
-              font-weight: bold;
-            }
-
-            .separator {
-              border-top: 1px dashed black;
-              margin: 3px 0;
-              width: 100%;
-            }
-
-            .row {
-              display: flex;
-              justify-content: space-between;
-              margin: 1px 0;
-            }
-
-            .item-line {
-              margin: 1px 0;
-            }
-
-            .total-line {
-              border-top: 1px dashed black;
-              margin-top: 3px;
-              padding-top: 2px;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="receipt">
-            <!-- Header with Logo -->
-            <div class="center">
-              <img src="/logo.png" alt="Logo" class="logo" onerror="this.style.display='none'" />
-            </div>
-            <div class="center large">
-              JUSTHOME
-            </div>
-            <div class="center">
-              Quality Furniture & Home Solutions
-            </div>
-            <div class="center">
-              Tel: +234 123 456 7890
-            </div>
-            <div class="center">
-              info@justhome.com
-            </div>
-
-            <div class="separator"></div>
-
-            <!-- Receipt Info -->
-            <div class="center bold">
-              ORDER RECEIPT
-            </div>
-            <div class="row">
-              <span>Receipt #:</span>
-              <span>${order.receiptId}</span>
-            </div>
-            <div class="row">
-              <span>Date:</span>
-              <span>${new Date(order.createdAt).toLocaleDateString()}</span>
-            </div>
-            <div class="row">
-              <span>Time:</span>
-              <span>${new Date(order.createdAt).toLocaleTimeString()}</span>
-            </div>
-
-            <div class="separator"></div>
-
-            <!-- Customer Info -->
-            <div class="bold">CUSTOMER:</div>
-            <div>${order.customerName}</div>
-            <div>${order.customerPhone || 'No phone'}</div>
-            <div class="row">
-              <span>Status:</span>
-              <span>${order.status.toUpperCase()}</span>
-            </div>
-            <div class="row">
-              <span>Payment:</span>
-              <span>${order.paymentStatus.toUpperCase()}</span>
-            </div>
-
-            <div class="separator"></div>
-
-            <!-- Items -->
-            <div class="bold">ITEMS:</div>
-            ${(order.products || order.OrderItem || []).map(item => {
-              const product = item.product || item;
-              const quantity = item.quantity || product.quantity || 1;
-              const price = product.price || 0;
-              return `
-              <div class="item-line">
-                <div>${product.name}</div>
-                <div class="row">
-                  <span>${quantity} x ₦${price.toLocaleString()}</span>
-                  <span>₦${(price * quantity).toLocaleString()}</span>
-                </div>
-              </div>
-              `;
-            }).join('') || '<div>No products</div>'}
-
-            <div class="separator"></div>
-
-            <!-- Totals -->
-            <div class="row total-line bold">
-              <span>TOTAL:</span>
-              <span>₦${order.totalAmount.toLocaleString()}</span>
-            </div>
-            <div class="row">
-              <span>Paid:</span>
-              <span>₦${(order.paidAmount || 0).toLocaleString()}</span>
-            </div>
-            ${(order.balanceAmount || 0) > 0 ? `
-            <div class="row">
-              <span>Balance:</span>
-              <span>₦${(order.balanceAmount || 0).toLocaleString()}</span>
-            </div>` : ''}
-
-            <div class="separator"></div>
-
-            <!-- Staff Info -->
-            <div class="bold">STAFF:</div>
-            ${order.attendee ? `<div>Attendee: ${order.attendee.fullName}</div>` : ''}
-            ${order.packager ? `<div>Packager: ${order.packager.fullName}</div>` : ''}
-            ${order.receptionist ? `<div>Receptionist: ${order.receptionist.fullName}</div>` : ''}
-            ${order.storekeeper ? `<div>Storekeeper: ${order.storekeeper.fullName}</div>` : ''}
-
-            <div class="separator"></div>
-
-            <!-- Footer -->
-            <div class="center">
-              <div class="bold">THANK YOU!</div>
-              <div>Generated: ${new Date().toLocaleString()}</div>
-            </div>
-
-            <div class="separator"></div>
-            <div class="center">
-              Thank you for choosing
-            </div>
-            <div class="center">
-              JustHome!
-            </div>
-            <div class="center">
-              info@justhome.com
-            </div>
-          </div>
-        </body>
-        </html>
-      `
-
-      printWindow.document.write(printContent)
-      printWindow.document.close()
-      printWindow.focus()
-      printWindow.print()
-      printWindow.close()
-
-      toast.success('Order sent to printer!')
-    } catch (error) {
-      console.error('Print error:', error)
-      toast.error('Failed to print order')
-    }
-  }
 
   // Fetch data functions
   const fetchCategories = async () => {
@@ -2039,14 +1820,19 @@ const AdminInterface = ({
                                 </div>
                               </DialogContent>
                               </Dialog>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => printOrder(order)}
-                                title="Print Order"
-                              >
-                                <Download className="h-4 w-4" />
-                              </Button>
+                              <ReceiptGenerator
+                                order={order}
+                                currentUser={currentUser}
+                                trigger={
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    title="Download Receipt"
+                                  >
+                                    <Download className="h-4 w-4" />
+                                  </Button>
+                                }
+                              />
                             </div>
                           </TableCell>
                         </TableRow>

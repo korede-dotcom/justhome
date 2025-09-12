@@ -151,59 +151,112 @@ const AttendeeInterface = ({ onOrderSubmit, orders, currentUser }: AttendeeInter
     return () => clearTimeout(timeoutId)
   }, [ordersSearchLocal])
 
-  // Fetch products with pagination and search
+  // Fetch products with pagination and search - using shop-specific products
   useEffect(() => {
     const fetchProducts = async () => {
       try {
         setLoading(true)
-        
+
+        // Debug: Check current user
+        console.log("🔍 AttendeeInterface - Current User:", currentUser)
+        console.log("🔍 AttendeeInterface - User Shop ID:", currentUser?.shopId)
+
         // Build query parameters
         const params = new URLSearchParams({
           page: currentPage.toString(),
           size: pageSize.toString(),
         })
-        
+
         if (searchTerm.trim()) {
           params.append('search', searchTerm.trim())
         }
 
-        const res = await fetch(`${api.products.list}?${params}`, {
+        // Use the correct products endpoint
+        const endpoint = `${api.products.list}?${params.toString()}`
+        console.log("🚀 Fetching products from:", endpoint)
+        console.log("🔑 Auth headers:", getAuthHeaders())
+
+        const res = await fetch(endpoint, {
           method: "GET",
           headers: getAuthHeaders(),
         })
-        const json = await res.json()
 
-        if (!res.ok || !json.status) {
-          throw new Error(json.message || "Failed to fetch products")
+        console.log("📡 Response status:", res.status)
+        console.log("📡 Response headers:", Object.fromEntries(res.headers.entries()))
+
+        const json = await res.json()
+        console.log("📦 API Response:", json)
+
+        if (!res.ok) {
+          console.error("❌ API Error Response:", json)
+          throw new Error(json.message || `HTTP ${res.status}: Failed to fetch products`)
         }
 
-        // Handle different API response structures
+        if (!json.status) {
+          console.error("❌ API returned unsuccessful status:", json)
+          throw new Error(json.message || "API returned unsuccessful status")
+        }
+
+        // Handle shop-specific products response structure
         let products = []
         let total = 0
         let totalPages = 1
 
         if (json.data && Array.isArray(json.data)) {
-          // Direct array: json.data
-          products = json.data
-          total = products.length
-          totalPages = Math.ceil(total / pageSize)
+          // Products response - map to expected format with shop-specific fields
+          products = json.data.map(product => ({
+            id: product.id,
+            name: product.name,
+            description: product.description,
+            price: product.price,
+            image: product.image,
+            category: product.category,
+            // Map API fields to expected shop-specific fields
+            assignedQuantity: product.assignedQuantity || product.totalStock || 0,
+            shopAvailableQuantity: product.shopAvailableQuantity || product.availableStock || 0,
+            shopSoldQuantity: product.shopSoldQuantity || 0,
+            // Keep these for compatibility
+            totalStock: product.totalStock || 0,
+            availableStock: product.availableStock || 0,
+            // Additional info if available
+            assignedAt: product.assignedAt,
+            assignmentWarehouse: product.assignmentWarehouse,
+            productWarehouse: product.productWarehouse
+          }))
+
+          // Handle pagination metadata
+          if (json.pagination) {
+            total = json.pagination.total || products.length
+            totalPages = json.pagination.totalPages || Math.ceil(total / pageSize)
+          } else {
+            total = products.length
+            totalPages = Math.ceil(total / pageSize)
+          }
         } else if (json.data && json.data.data && Array.isArray(json.data.data)) {
-          // Nested array: json.data.data
-          products = json.data.data
-          total = json.data.total || products.length
-          totalPages = json.data.totalPages || Math.ceil(total / pageSize)
-        } else if (json.data && json.data.products && Array.isArray(json.data.products)) {
-          // Products property: json.data.products
-          products = json.data.products
-          total = json.data.total || products.length
-          totalPages = json.data.totalPages || Math.ceil(total / pageSize)
-        } else if (json.data && json.data.items && Array.isArray(json.data.items)) {
-          // Items property: json.data.items
-          products = json.data.items
+          // Nested response structure
+          products = json.data.data.map(product => ({
+            id: product.id,
+            name: product.name,
+            description: product.description,
+            price: product.price,
+            image: product.image,
+            category: product.category,
+            // Map API fields to expected shop-specific fields
+            assignedQuantity: product.assignedQuantity || product.totalStock || 0,
+            shopAvailableQuantity: product.shopAvailableQuantity || product.availableStock || 0,
+            shopSoldQuantity: product.shopSoldQuantity || 0,
+            // Keep these for compatibility
+            totalStock: product.totalStock || 0,
+            availableStock: product.availableStock || 0,
+            // Additional info if available
+            assignedAt: product.assignedAt,
+            assignmentWarehouse: product.assignmentWarehouse,
+            productWarehouse: product.productWarehouse
+          }))
           total = json.data.total || products.length
           totalPages = json.data.totalPages || Math.ceil(total / pageSize)
         } else {
-          console.warn("Unexpected API response structure:", json)
+          console.warn("Unexpected products API response structure:", json)
           products = []
           total = 0
           totalPages = 1
@@ -212,15 +265,36 @@ const AttendeeInterface = ({ onOrderSubmit, orders, currentUser }: AttendeeInter
         setAvailableProducts(products)
         setTotalProducts(total)
         setTotalPages(totalPages)
-        
-        if (searchTerm.trim()) {
-          toast.success(`Found ${total} products matching "${searchTerm}"`)
+
+        if (products.length === 0) {
+          console.log("ℹ️ No products found for shop")
+          toast.info("No products assigned to your shop yet. Contact admin to assign products.")
         } else {
-          toast.success("Products loaded successfully")
+          console.log(`✅ Successfully loaded ${products.length} products`)
+          if (searchTerm.trim()) {
+            toast.success(`Found ${total} shop products matching "${searchTerm}"`)
+          }
         }
       } catch (err: any) {
-        console.error("Error fetching products:", err)
-        toast.error("Failed to fetch products: " + err.message)
+        console.error("❌ Error fetching shop products:", err)
+
+
+
+        // Provide more specific error messages
+        if (err.message.includes('404') || err.message.includes('not found')) {
+          console.error("❌ Products not found")
+          toast.error("No products found. Please contact admin.")
+        } else if (err.message.includes('401') || err.message.includes('unauthorized')) {
+          console.error("❌ Authentication error")
+          toast.error("Authentication failed. Please log in again.")
+        } else if (err.message.includes('403') || err.message.includes('forbidden')) {
+          console.error("❌ Permission error")
+          toast.error("You don't have permission to view products. Contact admin.")
+        } else {
+          console.error("❌ General error:", err.message)
+          toast.error("Failed to fetch products: " + err.message)
+        }
+
         setAvailableProducts([])
         setTotalProducts(0)
         setTotalPages(1)
@@ -229,8 +303,14 @@ const AttendeeInterface = ({ onOrderSubmit, orders, currentUser }: AttendeeInter
       }
     }
 
-    fetchProducts()
-  }, [currentPage, pageSize, searchTerm])
+    // Only fetch if we have a current user
+    if (currentUser?.id) {
+      fetchProducts()
+    } else {
+      console.warn("⚠️ No current user found, skipping product fetch")
+      setLoading(false)
+    }
+  }, [currentPage, pageSize, searchTerm, currentUser?.id])
 
   // Fetch orders with pagination and search
   useEffect(() => {
@@ -349,6 +429,107 @@ const AttendeeInterface = ({ onOrderSubmit, orders, currentUser }: AttendeeInter
     return selectedProducts.reduce((total, product) => total + product.price * product.quantity, 0)
   }
 
+  // Auto-refresh function to reload products after any operation
+  const refreshProductsData = async () => {
+    try {
+      setLoading(true)
+
+      // Build query parameters
+      const params = new URLSearchParams({
+        page: currentPage.toString(),
+        size: pageSize.toString(),
+      })
+
+      if (searchTerm.trim()) {
+        params.append('search', searchTerm.trim())
+      }
+
+      const endpoint = `${api.products.list}?${params.toString()}`
+      console.log("Refreshing products from:", endpoint)
+
+      const res = await fetch(endpoint, {
+        method: "GET",
+        headers: getAuthHeaders(),
+      })
+
+      if (!res.ok) {
+        throw new Error(`HTTP error! status: ${res.status}`)
+      }
+
+      const response = await res.json()
+      console.log("Refresh API Response:", response)
+
+      if (response.status && response.data) {
+        // Transform shop products data to include shop-specific stock fields
+        let products = []
+        let total = 0
+        let totalPages = 1
+
+        if (Array.isArray(response.data)) {
+          products = response.data.map(product => ({
+            id: product.id,
+            name: product.name,
+            description: product.description,
+            price: product.price,
+            image: product.image,
+            category: product.category,
+            // Map API fields to expected shop-specific fields
+            assignedQuantity: product.assignedQuantity || product.totalStock || 0,
+            shopAvailableQuantity: product.shopAvailableQuantity || product.availableStock || 0,
+            shopSoldQuantity: product.shopSoldQuantity || 0,
+            // Keep these for compatibility
+            totalStock: product.totalStock || 0,
+            availableStock: product.availableStock || 0,
+            // Additional info if available
+            assignedAt: product.assignedAt,
+            assignmentWarehouse: product.assignmentWarehouse,
+            productWarehouse: product.productWarehouse
+          }))
+
+          // Handle pagination metadata
+          if (response.pagination) {
+            total = response.pagination.total || products.length
+            totalPages = response.pagination.totalPages || Math.ceil(total / pageSize)
+          } else {
+            total = products.length
+            totalPages = Math.ceil(total / pageSize)
+          }
+        } else if (response.data.data && Array.isArray(response.data.data)) {
+          products = response.data.data.map(shopProduct => ({
+            id: shopProduct.id,
+            name: shopProduct.name,
+            description: shopProduct.description,
+            price: shopProduct.price,
+            image: shopProduct.image,
+            category: shopProduct.category,
+            // Use shop-specific stock fields
+            assignedQuantity: shopProduct.assignedQuantity || 0,
+            shopAvailableQuantity: shopProduct.shopAvailableQuantity || 0,
+            shopSoldQuantity: shopProduct.shopSoldQuantity || 0,
+            // Keep these for compatibility
+            totalStock: shopProduct.assignedQuantity || 0,
+            availableStock: shopProduct.shopAvailableQuantity || 0,
+            // Additional shop info
+            assignedAt: shopProduct.assignedAt,
+            assignmentWarehouse: shopProduct.assignmentWarehouse,
+            productWarehouse: shopProduct.productWarehouse
+          }))
+          total = response.data.total || products.length
+          totalPages = response.data.totalPages || Math.ceil(total / pageSize)
+        }
+
+        setAvailableProducts(products)
+        setTotalProducts(total)
+        setTotalPages(totalPages)
+        console.log("Products refreshed successfully with shop-specific stock data")
+      }
+    } catch (err: any) {
+      console.error("Error refreshing products:", err)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   // const handleSubmitOrder = () => {
   //   if (!customerName.trim()) {
   //     toast.error("Please enter customer name")
@@ -435,6 +616,9 @@ const AttendeeInterface = ({ onOrderSubmit, orders, currentUser }: AttendeeInter
       setCustomerName("")
       setCustomerPhone("")
       setSelectedProducts([])
+
+      // Auto-refresh products data to update stock levels
+      await refreshProductsData()
     } catch (error: any) {
       console.error("Order submission error:", error)
       toast.error(error.message || "Something went wrong while submitting order")
@@ -446,6 +630,8 @@ const AttendeeInterface = ({ onOrderSubmit, orders, currentUser }: AttendeeInter
 
   return (
     <div className="space-y-4 lg:space-y-6">
+
+
       <Tabs defaultValue="products" className="w-full">
         <TabsList className="grid w-full grid-cols-4 mb-6">
           <TabsTrigger value="products" className="text-xs lg:text-sm">

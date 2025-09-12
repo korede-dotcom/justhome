@@ -193,29 +193,33 @@ const ProductViewer = ({
                       </div>
                       <div className="text-3xl font-bold text-green-600">₦{product.price.toLocaleString()}</div>
 
-                      {/* Stock Information */}
+                      {/* Shop Stock Information */}
                       <div className="space-y-2">
-                        <h4 className="font-semibold">Stock Information:</h4>
-                        <div className="grid grid-cols-2 gap-4">
+                        <h4 className="font-semibold">Shop Stock Information:</h4>
+                        <div className="grid grid-cols-3 gap-4">
                           <div className="bg-blue-50 p-3 rounded-lg">
-                            <div className="text-sm text-blue-600 font-medium">Total Stock</div>
-                            <div className="text-xl font-bold text-blue-800">{product.totalStock || 0}</div>
+                            <div className="text-sm text-blue-600 font-medium">Assigned</div>
+                            <div className="text-xl font-bold text-blue-800">{product.assignedQuantity || 0}</div>
+                          </div>
+                          <div className="bg-purple-50 p-3 rounded-lg">
+                            <div className="text-sm text-purple-600 font-medium">Sold</div>
+                            <div className="text-xl font-bold text-purple-800">{product.shopSoldQuantity || 0}</div>
                           </div>
                           <div className="bg-green-50 p-3 rounded-lg">
-                            <div className="text-sm text-green-600 font-medium">Available Stock</div>
-                            <div className="text-xl font-bold text-green-800">{product.availableStock || 0}</div>
+                            <div className="text-sm text-green-600 font-medium">Available</div>
+                            <div className="text-xl font-bold text-green-800">{Math.max(0, (product.assignedQuantity || 0) - (product.shopSoldQuantity || 0))}</div>
                           </div>
                         </div>
-                        {(product.availableStock || 0) === 0 && (
+                        {((product.assignedQuantity || 0) - (product.shopSoldQuantity || 0)) <= 0 && (
                           <div className="bg-red-50 border border-red-200 p-3 rounded-lg">
                             <div className="text-red-800 font-medium">Out of Stock</div>
-                            <div className="text-sm text-red-600">This product is currently unavailable</div>
+                            <div className="text-sm text-red-600">This product is currently unavailable in this shop</div>
                           </div>
                         )}
-                        {(product.availableStock || 0) > 0 && (product.availableStock || 0) <= 5 && (
+                        {((product.assignedQuantity || 0) - (product.shopSoldQuantity || 0)) > 0 && ((product.assignedQuantity || 0) - (product.shopSoldQuantity || 0)) <= 5 && (
                           <div className="bg-orange-50 border border-orange-200 p-3 rounded-lg">
                             <div className="text-orange-800 font-medium">Low Stock</div>
-                            <div className="text-sm text-orange-600">Only {product.availableStock} items remaining</div>
+                            <div className="text-sm text-orange-600">Only {Math.max(0, (product.assignedQuantity || 0) - (product.shopSoldQuantity || 0))} items remaining in this shop</div>
                           </div>
                         )}
                       </div>
@@ -239,9 +243,14 @@ const ProductViewer = ({
                         </ul>
                       </div>
                       {showAddToCart && (
-                        <Button onClick={() => handleAddToCart(product)} className="w-full" size="lg">
+                        <Button
+                          onClick={() => handleAddToCart(product)}
+                          className="w-full"
+                          size="lg"
+                          disabled={((product.assignedQuantity || 0) - (product.shopSoldQuantity || 0)) <= 0}
+                        >
                           <ShoppingCart className="h-4 w-4 mr-2" />
-                          Add to Order
+                          {((product.assignedQuantity || 0) - (product.shopSoldQuantity || 0)) <= 0 ? 'Out of Stock' : 'Add to Order'}
                         </Button>
                       )}
                     </div>
@@ -261,25 +270,31 @@ const ProductViewer = ({
                 </div>
                 <div className="text-lg font-bold text-green-600">₦{product.price.toLocaleString()}</div>
 
-                {/* Stock Information */}
-                <div className="flex justify-between text-xs text-gray-600">
-                  <span>Total: {product.assignedQuantity || product.totalStock || 0}</span>
-                  <span className={`font-medium ${
-                    (product.shopAvailableQuantity || product.availableStock || 0) === 0 ? 'text-red-600' :
-                    (product.shopAvailableQuantity || product.availableStock || 0) <= 5 ? 'text-orange-600' : 'text-green-600'
-                  }`}>
-                    Available: {product.shopAvailableQuantity || product.availableStock || 0}
-                  </span>
+                {/* Shop Stock Information */}
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs text-gray-600">
+                    <span>Assigned: {product.assignedQuantity || 0}</span>
+                    <span>Sold: {product.shopSoldQuantity || 0}</span>
+                  </div>
+                  <div className="flex justify-between text-xs">
+                    <span className="text-gray-600">Available:</span>
+                    <span className={`font-medium ${
+                      ((product.assignedQuantity || 0) - (product.shopSoldQuantity || 0)) <= 0 ? 'text-red-600' :
+                      ((product.assignedQuantity || 0) - (product.shopSoldQuantity || 0)) <= 5 ? 'text-orange-600' : 'text-green-600'
+                    }`}>
+                      {Math.max(0, (product.assignedQuantity || 0) - (product.shopSoldQuantity || 0))}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Stock Status Badge */}
-                {(product.assignedQuantity ||	product.availableStock || 0) === 0 && (
+                {((product.assignedQuantity || 0) - (product.shopSoldQuantity || 0)) <= 0 && (
                   <Badge variant="destructive" className="text-xs">Out of Stock</Badge>
                 )}
-                {(product.shopAvailableQuantity	 || product.availableStock || 0) > 0 && (product.assignedQuantity || product.availableStock || 0) <= 5 && (
+                {((product.assignedQuantity || 0) - (product.shopSoldQuantity || 0)) > 0 && ((product.assignedQuantity || 0) - (product.shopSoldQuantity || 0)) <= 5 && (
                   <Badge variant="secondary" className="text-xs bg-orange-100 text-orange-800">Low Stock</Badge>
                 )}
-                {(product.assignedQuantity || product.availableStock || 0) > 5 && (
+                {((product.assignedQuantity || 0) - (product.shopSoldQuantity || 0)) > 5 && (
                   <Badge variant="secondary" className="text-xs bg-green-100 text-green-800">In Stock</Badge>
                 )}
 
@@ -288,10 +303,10 @@ const ProductViewer = ({
                     onClick={() => handleAddToCart(product)}
                     className="w-full"
                     size="sm"
-                    disabled={(product.availableStock || 0) === 0}
+                    disabled={((product.assignedQuantity || 0) - (product.shopSoldQuantity || 0)) <= 0}
                   >
                     <ShoppingCart className="h-4 w-4 mr-2" />
-                    {(product.availableStock || 0) === 0 ? 'Out of Stock' : 'Add to Order'}
+                    {((product.assignedQuantity || 0) - (product.shopSoldQuantity || 0)) <= 0 ? 'Out of Stock' : 'Add to Order'}
                   </Button>
                 )}
               </div>

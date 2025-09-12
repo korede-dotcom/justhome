@@ -57,17 +57,6 @@ const MyShopProducts = ({ currentUser, userShopId }: MyShopProductsProps) => {
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
 
-  useEffect(() => {
-    console.log("MyShopProducts - Current User:", currentUser)
-    console.log("MyShopProducts - User Shop ID:", userShopId)
-
-    if (userShopId) {
-      fetchMyShopProducts()
-    } else {
-      console.log("No shop ID found for user")
-    }
-  }, [userShopId, currentUser])
-
   const fetchMyShopProducts = async () => {
     if (!userShopId) {
       console.log("No userShopId provided:", userShopId)
@@ -119,6 +108,27 @@ const MyShopProducts = ({ currentUser, userShopId }: MyShopProductsProps) => {
       setLoading(false)
     }
   }
+
+  // Auto-refresh function
+  const refreshData = async () => {
+    if (userShopId) {
+      await fetchMyShopProducts()
+      console.log("MyShopProducts - Data refreshed")
+    }
+  }
+
+  useEffect(() => {
+    console.log("MyShopProducts - Current User:", currentUser)
+    console.log("MyShopProducts - User Shop ID:", userShopId)
+
+    if (userShopId) {
+      fetchMyShopProducts()
+    } else {
+      console.log("No shop ID found for user")
+    }
+  }, [userShopId, currentUser])
+
+
 
   const fetchWarehouseProducts = async () => {
     try {
@@ -207,6 +217,9 @@ const MyShopProducts = ({ currentUser, userShopId }: MyShopProductsProps) => {
     setCurrentPage(Math.max(1, Math.min(page, totalPages)))
   }
 
+  // Updated calculations as requested:
+  // total: should be assignedQuantity
+  // available: should be shopAvailableQuantity (already correct)
   const totalQuantity = shopData?.assignments?.reduce((sum, a) => sum + (a.assignedQuantity || 0), 0) || 0
   const totalValue = shopData?.assignments?.reduce((sum, a) => sum + ((a.price || 0) * (a.assignedQuantity || 0)), 0) || 0
   const totalSold = shopData?.assignments?.reduce((sum, a) => sum + (a.shopSoldQuantity || 0), 0) || 0
