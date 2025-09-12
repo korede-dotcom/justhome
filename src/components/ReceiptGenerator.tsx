@@ -41,6 +41,8 @@ const ReceiptGenerator = ({ order, trigger, title = "Generate Receipt", currentU
     ...companyInfo
   }
 
+  const [showDownloadDialog, setShowDownloadDialog] = useState(false)
+
   const generateThermalReceipt = () => {
     // Generate thermal receipt as downloadable text file
     const thermalContent = `
@@ -126,6 +128,406 @@ info@justhomes.com
     window.URL.revokeObjectURL(url)
 
     toast.success("Thermal receipt downloaded successfully!")
+  }
+
+  const generatePDFReceipt = () => {
+    // Check if we're on mobile
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
+
+    if (isMobile) {
+      // For mobile devices, create a downloadable HTML file
+      const htmlContent = generatePDFContent()
+      const blob = new Blob([htmlContent], { type: 'text/html' })
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `receipt-${order?.receiptId}.html`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      window.URL.revokeObjectURL(url)
+      toast.success("PDF receipt downloaded successfully!")
+      return
+    }
+
+    // For desktop, open in new window
+    const pdfWindow = window.open("", "_blank")
+    if (pdfWindow) {
+      pdfWindow.document.write(generatePDFContent())
+      pdfWindow.document.close()
+    }
+
+    toast.success("PDF receipt generated successfully!")
+  }
+
+  const generatePDFContent = () => {
+    return `<html>
+          <head>
+            <title>Receipt - ${order?.receiptId}</title>
+            <style>
+              @media print {
+                @page {
+                  size: A4;
+                  margin: 20mm;
+                }
+              }
+
+              body {
+                font-family: 'Arial', sans-serif;
+                margin: 0;
+                padding: 20px;
+                background: white;
+                color: #333;
+                line-height: 1.6;
+              }
+
+              .receipt {
+                max-width: 600px;
+                margin: 0 auto;
+                background: white;
+                border: 2px solid #e0e0e0;
+                border-radius: 12px;
+                overflow: hidden;
+                box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+              }
+
+              .header {
+                background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+                color: white;
+                padding: 30px;
+                text-align: center;
+                position: relative;
+              }
+
+              .logo {
+                width: 80px;
+                height: 80px;
+                margin: 0 auto 15px;
+                border-radius: 12px;
+                background: white;
+                padding: 8px;
+                display: block;
+              }
+
+              .company-name {
+                font-size: 28px;
+                font-weight: bold;
+                margin-bottom: 8px;
+                text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+              }
+
+              .company-details {
+                font-size: 14px;
+                opacity: 0.95;
+                margin-bottom: 5px;
+              }
+
+              .receipt-title {
+                background: rgba(255,255,255,0.2);
+                padding: 10px 20px;
+                border-radius: 20px;
+                display: inline-block;
+                margin-top: 15px;
+                font-weight: bold;
+                font-size: 16px;
+              }
+
+              .content {
+                padding: 30px;
+              }
+
+              .receipt-info {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 20px;
+                margin-bottom: 25px;
+                padding: 20px;
+                background: #f8f9fa;
+                border-radius: 8px;
+                border-left: 4px solid #667eea;
+              }
+
+              .customer-info {
+                margin-bottom: 25px;
+                padding: 20px;
+                background: #e3f2fd;
+                border-radius: 8px;
+                border-left: 4px solid #2196f3;
+              }
+
+              .items-section {
+                margin-bottom: 25px;
+              }
+
+              .items-table {
+                width: 100%;
+                border-collapse: collapse;
+                margin-top: 15px;
+                border-radius: 8px;
+                overflow: hidden;
+                box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+              }
+
+              .items-table th {
+                background: #667eea;
+                color: white;
+                padding: 15px 12px;
+                text-align: left;
+                font-weight: bold;
+                font-size: 14px;
+              }
+
+              .items-table td {
+                padding: 12px;
+                border-bottom: 1px solid #e0e0e0;
+                background: white;
+              }
+
+              .items-table tr:nth-child(even) td {
+                background: #f8f9fa;
+              }
+
+              .items-table td:nth-child(2),
+              .items-table td:nth-child(3),
+              .items-table td:nth-child(4),
+              .items-table th:nth-child(2),
+              .items-table th:nth-child(3),
+              .items-table th:nth-child(4) {
+                text-align: right;
+              }
+
+              .totals {
+                background: #f8f9fa;
+                padding: 20px;
+                border-radius: 8px;
+                border: 2px solid #e0e0e0;
+                margin-bottom: 25px;
+              }
+
+              .total-row {
+                display: flex;
+                justify-content: space-between;
+                margin-bottom: 10px;
+                font-size: 16px;
+              }
+
+              .total-row.final {
+                font-size: 24px;
+                font-weight: bold;
+                color: #2e7d32;
+                border-top: 2px solid #2e7d32;
+                padding-top: 15px;
+                margin-top: 15px;
+              }
+
+              .payment-info {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 20px;
+                margin-bottom: 25px;
+                padding: 20px;
+                background: #e8f5e8;
+                border-radius: 8px;
+                border-left: 4px solid #4caf50;
+              }
+
+              .staff-info {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 20px;
+                margin-bottom: 25px;
+                padding: 20px;
+                background: #fff3e0;
+                border-radius: 8px;
+                border-left: 4px solid #ff9800;
+              }
+
+              .footer {
+                text-align: center;
+                padding: 25px;
+                background: #f8f9fa;
+                border-top: 2px solid #e0e0e0;
+                font-size: 14px;
+                color: #666;
+              }
+
+              .footer .thank-you {
+                font-size: 20px;
+                font-weight: bold;
+                color: #667eea;
+                margin-bottom: 10px;
+              }
+
+              .info-label {
+                font-weight: bold;
+                color: #555;
+                margin-bottom: 5px;
+              }
+
+              .info-value {
+                color: #333;
+              }
+
+              @media (max-width: 768px) {
+                .receipt-info,
+                .payment-info,
+                .staff-info {
+                  grid-template-columns: 1fr;
+                  gap: 10px;
+                }
+
+                .items-table {
+                  font-size: 12px;
+                }
+
+                .items-table th,
+                .items-table td {
+                  padding: 8px 6px;
+                }
+              }
+            </style>
+          </head>
+          <body>
+            <div class="receipt">
+              <div class="header">
+                <img class="logo" src="${defaultCompanyInfo.logo}" alt="${defaultCompanyInfo.name} Logo" />
+                <div class="company-name">${defaultCompanyInfo.name}</div>
+                <div class="company-details">${defaultCompanyInfo.address}</div>
+                <div class="company-details">📞 ${defaultCompanyInfo.phone}</div>
+                <div class="company-details">📧 ${defaultCompanyInfo.email}</div>
+                <div class="receipt-title">RECEIPT #${order?.receiptId}</div>
+              </div>
+
+              <div class="content">
+                <!-- Receipt Info -->
+                <div class="receipt-info">
+                  <div>
+                    <div class="info-label">Receipt Number</div>
+                    <div class="info-value">${order?.receiptId}</div>
+                  </div>
+                  <div>
+                    <div class="info-label">Date & Time</div>
+                    <div class="info-value">${new Date(order?.createdAt).toLocaleDateString()} ${new Date(order?.createdAt).toLocaleTimeString()}</div>
+                  </div>
+                </div>
+
+                <!-- Customer Info -->
+                <div class="customer-info">
+                  <h3 style="margin: 0 0 15px 0; color: #2196f3;">Customer Information</h3>
+                  <div class="info-label">Customer Name</div>
+                  <div class="info-value" style="margin-bottom: 10px;">${order?.customerName}</div>
+                  <div class="info-label">Phone Number</div>
+                  <div class="info-value" style="margin-bottom: 10px;">${order?.customerPhone || 'Not provided'}</div>
+                  <div class="info-label">Served By</div>
+                  <div class="info-value">${order?.attendee?.fullName || currentUser?.fullName || 'N/A'}</div>
+                </div>
+
+                <!-- Items -->
+                <div class="items-section">
+                  <h3 style="margin: 0 0 15px 0; color: #667eea;">Order Items</h3>
+                  <table class="items-table">
+                    <thead>
+                      <tr>
+                        <th>Item</th>
+                        <th>Qty</th>
+                        <th>Price</th>
+                        <th>Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${(order.products || order.OrderItem || []).map(item => {
+                        const product = item.product || item;
+                        const quantity = item.quantity || product.quantity || 1;
+                        const price = product.price || 0;
+                        return `
+                        <tr>
+                          <td style="font-weight: 500;">${product.name}</td>
+                          <td>${quantity}</td>
+                          <td>₦${price.toLocaleString()}</td>
+                          <td style="font-weight: 600;">₦${(price * quantity).toLocaleString()}</td>
+                        </tr>
+                        `;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+
+                <!-- Totals -->
+                <div class="totals">
+                  <div class="total-row">
+                    <span>Subtotal:</span>
+                    <span>₦${order?.totalAmount.toLocaleString()}</span>
+                  </div>
+                  <div class="total-row final">
+                    <span>TOTAL AMOUNT:</span>
+                    <span>₦${order?.totalAmount.toLocaleString()}</span>
+                  </div>
+                </div>
+
+                <!-- Payment Info -->
+                <div class="payment-info">
+                  <div>
+                    <div class="info-label">Payment Status</div>
+                    <div class="info-value">${order?.paymentStatus?.toUpperCase()}</div>
+                    ${order?.paymentMethod ? `
+                    <div class="info-label" style="margin-top: 10px;">Payment Method</div>
+                    <div class="info-value">${order.paymentMethod}</div>
+                    ` : ''}
+                  </div>
+                  <div>
+                    <div class="info-label">Amount Paid</div>
+                    <div class="info-value">₦${(order?.paidAmount || 0).toLocaleString()}</div>
+                    ${(order?.balanceAmount || 0) > 0 ? `
+                    <div class="info-label" style="margin-top: 10px;">Balance Due</div>
+                    <div class="info-value" style="color: #d32f2f; font-weight: bold;">₦${(order?.balanceAmount || 0).toLocaleString()}</div>
+                    ` : ''}
+                  </div>
+                </div>
+
+                <!-- Staff Info -->
+                <div class="staff-info">
+                  <div>
+                    <div class="info-label">Attendee</div>
+                    <div class="info-value">${order?.attendee?.fullName || "N/A"}</div>
+                    ${order?.receptionist ? `
+                    <div class="info-label" style="margin-top: 10px;">Receptionist</div>
+                    <div class="info-value">${order?.receptionist?.fullName}</div>
+                    ` : ""}
+                  </div>
+                  <div>
+                    ${order?.packager ? `
+                    <div class="info-label">Packager</div>
+                    <div class="info-value">${order?.packager?.fullName}</div>
+                    ` : ""}
+                    ${order?.storekeeper ? `
+                    <div class="info-label" style="margin-top: 10px;">Storekeeper</div>
+                    <div class="info-value">${order?.storekeeper?.fullName}</div>
+                    ` : ""}
+                  </div>
+                </div>
+              </div>
+
+              <!-- Footer -->
+              <div class="footer">
+                <div class="thank-you">Thank You for Your Business!</div>
+                <div style="margin-bottom: 10px;">Generated by: ${currentUser?.fullName || 'System'}</div>
+                <div style="margin-bottom: 15px;">${new Date().toLocaleString()}</div>
+                <div style="font-weight: bold;">${defaultCompanyInfo.name}</div>
+                <div>${defaultCompanyInfo.website || ''}</div>
+              </div>
+            </div>
+
+            <script>
+              // Auto-print after loading
+              window.onload = function() {
+                setTimeout(function() {
+                  window.print();
+                }, 500);
+              }
+            </script>
+          </body>
+        </html>
+      `
   }
 
   const printReceipt = () => {
@@ -535,9 +937,9 @@ info@justhomes.com
               <Print className="h-4 w-4 mr-2" />
               Print
             </Button>
-            <Button onClick={generateThermalReceipt} size="sm">
+            <Button onClick={() => setShowDownloadDialog(true)} size="sm">
               <Download className="h-4 w-4 mr-2" />
-              Download Thermal
+              Download Receipt
             </Button>
           </div>
 
@@ -548,6 +950,86 @@ info@justhomes.com
           </div>
         </div>
       </DialogContent>
+
+      {/* Download Options Dialog */}
+      <Dialog open={showDownloadDialog} onOpenChange={setShowDownloadDialog}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Download className="h-5 w-5" />
+              Choose Download Format
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Select the format you'd like to download the receipt in:
+            </p>
+
+            <div className="grid grid-cols-1 gap-3">
+              {/* Thermal Printer Option */}
+              <Button
+                onClick={() => {
+                  generateThermalReceipt()
+                  setShowDownloadDialog(false)
+                }}
+                variant="outline"
+                className="h-auto p-4 text-left justify-start"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="bg-blue-100 p-2 rounded-lg">
+                    <FileText className="h-5 w-5 text-blue-600" />
+                  </div>
+                  <div className="flex-1">
+                    <div className="font-medium">Thermal Printer Format</div>
+                    <div className="text-sm text-muted-foreground">
+                      Simple text format for thermal printers (58mm width)
+                    </div>
+                    <div className="text-xs text-blue-600 mt-1">
+                      Best for: POS systems, receipt printers
+                    </div>
+                  </div>
+                </div>
+              </Button>
+
+              {/* PDF Option */}
+              <Button
+                onClick={() => {
+                  generatePDFReceipt()
+                  setShowDownloadDialog(false)
+                }}
+                variant="outline"
+                className="h-auto p-4 text-left justify-start"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="bg-green-100 p-2 rounded-lg">
+                    <FileText className="h-5 w-5 text-green-600" />
+                  </div>
+                  <div className="flex-1">
+                    <div className="font-medium">PDF Format</div>
+                    <div className="text-sm text-muted-foreground">
+                      Professional design with logo and styling
+                    </div>
+                    <div className="text-xs text-green-600 mt-1">
+                      Best for: Mobile devices, email, archiving
+                    </div>
+                  </div>
+                </div>
+              </Button>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-4 border-t">
+              <Button
+                variant="outline"
+                onClick={() => setShowDownloadDialog(false)}
+                size="sm"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   )
 }
