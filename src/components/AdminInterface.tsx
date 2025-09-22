@@ -1629,7 +1629,7 @@ const AdminInterface = ({
                           <TableCell>{order.customerPhone || "N/A"}</TableCell>
                           <TableCell>
                             <div className="text-sm">
-                              <div className="font-medium">{order.shop?.name || "N/A"}</div>
+                              <div className="font-medium">{order.shop?.name || "Online"}</div>
                               <div className="text-muted-foreground">{order.shop?.location || ""}</div>
                             </div>
                           </TableCell>
@@ -1670,7 +1670,7 @@ const AdminInterface = ({
                           </TableCell>
                           <TableCell>
                             <div className="text-sm">
-                              <div className="font-medium">{order.attendee?.fullName || "N/A"}</div>
+                              <div className="font-medium">{order.attendee?.fullName || "Online"}</div>
                               <div className="text-muted-foreground">{order.attendee?.username || ""}</div>
                             </div>
                           </TableCell>
@@ -1833,6 +1833,33 @@ const AdminInterface = ({
                                   </Button>
                                 }
                               />
+                              {/* CEO-only order editing */}
+                              {currentRole === "CEO" && (
+                                <Dialog>
+                                  <DialogTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      title="Edit Order (CEO Only)"
+                                    >
+                                      <Edit className="h-4 w-4" />
+                                    </Button>
+                                  </DialogTrigger>
+                                  <DialogContent className="max-w-md">
+                                    <DialogHeader>
+                                      <DialogTitle>Edit Order - {order.receiptId}</DialogTitle>
+                                      <DialogDescription>
+                                        CEO-only order management
+                                      </DialogDescription>
+                                    </DialogHeader>
+                                    <CEOOrderEditor
+                                      order={order}
+                                      onUpdateOrder={onUpdateOrder}
+                                      currentUser={currentUser}
+                                    />
+                                  </DialogContent>
+                                </Dialog>
+                              )}
                             </div>
                           </TableCell>
                         </TableRow>
@@ -2987,6 +3014,345 @@ const AdminInterface = ({
           </div>
         </DialogContent>
       </Dialog>
+    </div>
+  )
+}
+
+// CEO-only Order Editor Component
+const CEOOrderEditor = ({ order, onUpdateOrder, currentUser }: {
+  order: Order
+  onUpdateOrder: (orderId: string, updates: Partial<Order>) => void
+  currentUser: User
+}) => {
+  const [paymentStatus, setPaymentStatus] = useState(order.paymentStatus)
+  const [orderStatus, setOrderStatus] = useState(order.status)
+  const [paymentMethod, setPaymentMethod] = useState(order.paymentMethod || "")
+  const [paymentAmount, setPaymentAmount] = useState("")
+  const [isUpdating, setIsUpdating] = useState(false)
+
+  // Calculate current payment info
+  const currentPaidAmount = order.paidAmount || 0
+  const totalAmount = order.totalAmount
+  const currentBalance = order.balanceAmount || (totalAmount - currentPaidAmount)
+
+  // Determine if amount field should be shown
+  const shouldShowAmountField = () => {
+    // Show amount field when:
+    // 1. Changing TO partial payment status
+    // 2. Changing FROM partial TO paid/confirmed (completion payment)
+    // 3. Order currently has partial payment and changing to paid/confirmed
+
+    const changingToPartial = paymentStatus === "partial" && order.paymentStatus !== "partial"
+    const completingPartialPayment = (paymentStatus === "paid" || paymentStatus === "confirmed") &&
+                                   (order.paymentStatus === "partial" || currentBalance > 0)
+
+    return changingToPartial || completingPartialPayment
+  }
+
+  const paymentStatuses = [
+    { value: "pending", label: "Pending Payment" },
+    { value: "partial", label: "Partial Payment" },
+    { value: "paid", label: "Fully Paid" },
+    { value: "overpaid", label: "Overpaid" },
+    { value: "confirmed", label: "Payment Confirmed" },
+    { value: "refunded", label: "Refunded" }
+  ]
+
+  const orderStatuses = [
+    { value: "pending_payment", label: "Pending Payment" },
+    { value: "partial_payment", label: "Partial Payment" },
+    { value: "paid", label: "Paid" },
+    { value: "confirmed", label: "Confirmed" },
+    { value: "assigned_packager", label: "Assigned to Packager" },
+    { value: "packaging", label: "Packaging" },
+    { value: "packaged", label: "Packaged" },
+    { value: "ready_for_pickup", label: "Ready for Pickup" },
+    { value: "assigned_delivery", label: "Assigned for Delivery" },
+    { value: "out_for_delivery", label: "Out for Delivery" },
+    { value: "picked_up", label: "Picked Up" },
+    { value: "delivered", label: "Delivered" },
+    { value: "completed", label: "Completed" },
+    { value: "cancelled", label: "Cancelled" },
+    { value: "refunded", label: "Refunded" }
+  ]
+
+  const paymentMethods = [
+    { value: "cash", label: "Cash" },
+    { value: "card", label: "Card" },
+    { value: "transfer", label: "Bank Transfer" },
+    { value: "pos", label: "POS" },
+    { value: "online", label: "Online Payment" }
+  ]
+
+  const handleUpdate = async () => {
+    setIsUpdating(true)
+    try {
+      let updates: Partial<Order> = {
+        paymentStatus: paymentStatus as Order["paymentStatus"],
+        status: orderStatus as Order["status"],
+        paymentMethod: paymentMethod as Order["paymentMethod"],
+        updatedAt: new Date(),
+        updatedBy: currentUser.id
+      }
+
+      // Handle payment amount logic
+      if (shouldShowAmountField() && paymentAmount) {
+        const amount = parseFloat(paymentAmount)
+
+        if (isNaN(amount) || amount <= 0) {
+          toast.error("Please enter a valid payment amount")
+          return
+        }
+
+        if (paymentStatus === "partial") {
+          // Adding partial payment
+          const newPaidAmount = currentPaidAmount + amount
+          const newBalance = totalAmount - newPaidAmount
+
+          if (newPaidAmount > totalAmount) {
+            toast.error("Payment amount cannot exceed total order amount")
+            return
+          }
+
+          updates.paidAmount = newPaidAmount
+          updates.balanceAmount = newBalance
+        } else if (paymentStatus === "paid" || paymentStatus === "confirmed") {
+          // Completing partial payment
+          if (amount !== currentBalance) {
+            toast.error(`Completion amount must be exactly ₦${currentBalance.toLocaleString()}`)
+            return
+          }
+
+          updates.paidAmount = totalAmount
+          updates.balanceAmount = 0
+        }
+      } else if (paymentStatus === "paid" || paymentStatus === "confirmed") {
+        // Direct status change to paid without amount (for orders not requiring completion)
+        if (currentBalance > 0 && !paymentAmount) {
+          toast.error("Please enter the completion payment amount")
+          return
+        }
+
+        // If no balance, mark as fully paid
+        if (currentBalance === 0) {
+          updates.paidAmount = totalAmount
+          updates.balanceAmount = 0
+        }
+      }
+
+      // 🚀 Build request body with only modified fields
+      const requestBody: any = {
+        updatedBy: currentUser.id
+      }
+
+      // Only include fields that have changed
+      if (paymentStatus !== order.paymentStatus) {
+        requestBody.paymentStatus = paymentStatus
+      }
+
+      if (orderStatus !== order.status) {
+        requestBody.status = orderStatus
+      }
+
+      if (paymentMethod !== order.paymentMethod) {
+        requestBody.paymentMethod = paymentMethod
+      }
+
+      // Include payment amounts if they were calculated
+      if (updates.paidAmount !== undefined) {
+        requestBody.paidAmount = updates.paidAmount
+      }
+
+      if (updates.balanceAmount !== undefined) {
+        requestBody.balanceAmount = updates.balanceAmount
+      }
+
+      // Add payment record if amount was provided
+      if (paymentAmount) {
+        requestBody.paymentAmount = parseFloat(paymentAmount)
+        requestBody.paymentReference = `CEO-UPDATE-${Date.now()}`
+        requestBody.notes = `CEO order update: ${paymentStatus === "partial" ? "Added partial payment" : "Completed payment"}`
+      }
+
+      // 🚀 Make API call to CEO-specific endpoint
+      const response = await fetch(api.orders.ceoUpdate(order.id), {
+        method: "PATCH",
+        headers: {
+          ...getAuthHeaders(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(requestBody),
+      })
+
+      if (!response.ok) {
+        const error = await response.json()
+        throw new Error(error.message || "Failed to update order")
+      }
+
+      const result = await response.json()
+
+      // Update the order locally with the response data
+      onUpdateOrder(order.id, {
+        ...updates,
+        // Use backend response data if available
+        ...(result.data && {
+          paidAmount: result.data.paidAmount,
+          balanceAmount: result.data.balanceAmount,
+          paymentHistory: result.data.paymentHistory,
+        })
+      })
+
+      // 🔄 Trigger auto-refresh of orders data
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('refreshOrders'))
+        console.log('✅ CEO order update: Dispatched refreshOrders event')
+      }
+
+      // Log the activity
+      if (onLogActivity) {
+        const actionDetails = paymentAmount
+          ? `Updated order ${order.receiptId}: ${paymentStatus} payment of ₦${parseFloat(paymentAmount).toLocaleString()}`
+          : `Updated order ${order.receiptId}: Status changed to ${paymentStatus}/${orderStatus}`
+        onLogActivity("ORDER_UPDATED", actionDetails)
+      }
+
+      toast.success("Order updated successfully and data refreshed")
+      setPaymentAmount("") // Reset amount field
+    } catch (error: any) {
+      console.error("Error updating order:", error)
+      toast.error(error.message || "Failed to update order")
+    } finally {
+      setIsUpdating(false)
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3">
+        <div className="flex items-center gap-2 text-yellow-800">
+          <AlertTriangle className="h-4 w-4" />
+          <span className="text-sm font-medium">CEO Access Only</span>
+        </div>
+        <p className="text-xs text-yellow-700 mt-1">
+          Only CEOs can modify order payment status and order status.
+        </p>
+      </div>
+
+      <div className="space-y-3">
+        <div>
+          <Label htmlFor="paymentStatus">Payment Status</Label>
+          <Select value={paymentStatus} onValueChange={setPaymentStatus}>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {paymentStatuses.map((status) => (
+                <SelectItem key={status.value} value={status.value}>
+                  {status.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div>
+          <Label htmlFor="orderStatus">Order Status</Label>
+          <Select value={orderStatus} onValueChange={setOrderStatus}>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {orderStatuses.map((status) => (
+                <SelectItem key={status.value} value={status.value}>
+                  {status.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div>
+          <Label htmlFor="paymentMethod">Payment Method</Label>
+          <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+            <SelectTrigger>
+              <SelectValue placeholder="Select payment method" />
+            </SelectTrigger>
+            <SelectContent>
+              {paymentMethods.map((method) => (
+                <SelectItem key={method.value} value={method.value}>
+                  {method.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Smart Amount Field - Shows when needed */}
+        {shouldShowAmountField() && (
+          <div className="space-y-2">
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+              <div className="text-sm text-blue-800 mb-2">
+                <strong>Payment Information:</strong>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs text-blue-700">
+                <div>Total: ₦{totalAmount.toLocaleString()}</div>
+                <div>Paid: ₦{currentPaidAmount.toLocaleString()}</div>
+                <div>Balance: ₦{currentBalance.toLocaleString()}</div>
+                <div>
+                  {paymentStatus === "partial" ? "Adding Payment" : "Completion Payment"}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <Label htmlFor="paymentAmount">
+                {paymentStatus === "partial"
+                  ? "Payment Amount *"
+                  : `Completion Amount * (₦${currentBalance.toLocaleString()})`
+                }
+              </Label>
+              <Input
+                id="paymentAmount"
+                type="number"
+                value={paymentAmount}
+                onChange={(e) => setPaymentAmount(e.target.value)}
+                placeholder={
+                  paymentStatus === "partial"
+                    ? `Max: ₦${currentBalance.toLocaleString()}`
+                    : `Enter ₦${currentBalance.toLocaleString()}`
+                }
+                max={paymentStatus === "partial" ? currentBalance : currentBalance}
+                min="1"
+                step="0.01"
+              />
+              <p className="text-xs text-gray-500 mt-1">
+                {paymentStatus === "partial"
+                  ? `Enter amount to add as partial payment (max ₦${currentBalance.toLocaleString()})`
+                  : `Enter exactly ₦${currentBalance.toLocaleString()} to complete payment`
+                }
+              </p>
+            </div>
+          </div>
+        )}
+
+        <Button
+          onClick={handleUpdate}
+          disabled={isUpdating}
+          className="w-full"
+        >
+          {isUpdating ? (
+            <>
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              Updating...
+            </>
+          ) : (
+            <>
+              <CheckCircle className="h-4 w-4 mr-2" />
+              Update Order
+            </>
+          )}
+        </Button>
+      </div>
     </div>
   )
 }

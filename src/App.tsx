@@ -9,6 +9,7 @@ import ErrorBoundary from "./components/ErrorBoundary"
 import Index from "./pages/Index"
 import Login from "./pages/Login"
 import EcommercePage from "./pages/EcommercePage"
+import ShopCollectionsPage from "./pages/ShopCollectionsPage"
 import OrdersPage from "./pages/OrdersPage"
 import UsersPage from "./pages/UsersPage"
 import InventoryPage from "./pages/InventoryPage"
@@ -29,7 +30,8 @@ const App = () => (
           <BrowserRouter>
           <Routes>
             <Route path="/" element={<Login />} />
-            <Route path="/shop" element={<EcommercePage />} />
+            <Route path="/shop" element={<ShopCollectionsPage />} />
+            <Route path="/shop/old" element={<EcommercePage />} />
             <Route
               path="/dashboard"
               element={

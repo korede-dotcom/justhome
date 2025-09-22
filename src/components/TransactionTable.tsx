@@ -334,7 +334,7 @@ const TransactionTable = ({
                       <div className="text-gray-500">{order.createdAt.toLocaleTimeString()}</div>
                     </div>
                   </TableCell>
-                  <TableCell className="text-sm">{order.attendee?.fullName || "Not assigned"}</TableCell>
+                  <TableCell className="text-sm">{order.attendee?.fullName || "Online"}</TableCell>
                   {showActions && (
                     <TableCell>
                       <Button

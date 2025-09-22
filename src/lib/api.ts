@@ -25,6 +25,8 @@ export const api = {
   orders: {
     list: `${API_BASE_URL}/orders`,
     create: `${API_BASE_URL}/orders`,
+    shop: `${API_BASE_URL}/shop/orders`,
+    customerOrder: `${API_BASE_URL}/products/order`,
     update: (id: string) => `${API_BASE_URL}/orders/${id}`,
     delete: (id: string) => `${API_BASE_URL}/orders/${id}`,
     packager: (id: string) => `${API_BASE_URL}/orders/packager/${id}`,
@@ -33,11 +35,13 @@ export const api = {
     assignPackagerToOrder: (id: string) => `${API_BASE_URL}/orders/packager/${id}`,
     recordPayment: (id: string) => `${API_BASE_URL}/orders/${id}/payment`,
     updatePayment: (id: string) => `${API_BASE_URL}/orders/payment/${id}`,
+    ceoUpdate: (id: string) => `${API_BASE_URL}/products/order/${id}/ceo-update`,
   },
 
   // Product endpoints
   products: {
     list: `${API_BASE_URL}/products`,
+    available: `${API_BASE_URL}/products/available`,
     create: `${API_BASE_URL}/products`,
     update: (id: string) => `${API_BASE_URL}/products/${id}`,
     delete: (id: string) => `${API_BASE_URL}/products/${id}`,

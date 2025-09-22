@@ -588,13 +588,13 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [],
                         </TableCell>
                         <TableCell>
                           <div className="text-sm">
-                            <div className="font-medium">{order.attendee?.fullName || "N/A"}</div>
+                            <div className="font-medium">{order.attendee?.fullName || "Online"}</div>
                             <div className="text-muted-foreground">{order.attendee?.email || ""}</div>
                           </div>
                         </TableCell>
                         <TableCell>
                           <div className="text-sm">
-                            <div className="font-medium">{order.shop?.name || "N/A"}</div>
+                            <div className="font-medium">{order.shop?.name || "Online"}</div>
                             <div className="text-muted-foreground">{order.shop?.location || ""}</div>
                           </div>
                         </TableCell>
@@ -1071,7 +1071,7 @@ const ReceptionistInterface = ({ orders, onUpdateOrder, currentUser, users = [],
                       </div>
                       <div>
                         <label className="text-muted-foreground">Attendee</label>
-                        <p className="font-medium">{selectedOrder.attendee?.fullName || "N/A"}</p>
+                        <p className="font-medium">{selectedOrder.attendee?.fullName || "Online"}</p>
                       </div>
                     </div>
 
