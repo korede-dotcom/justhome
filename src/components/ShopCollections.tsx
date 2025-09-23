@@ -104,6 +104,7 @@ const ShopCollections: React.FC = () => {
   const [cart, setCart] = useState<CartItem[]>([])
   const [loading, setLoading] = useState(false)
   const [submittingOrder, setSubmittingOrder] = useState(false)
+  const [viewingImage, setViewingImage] = useState<{ src: string; alt: string } | null>(null)
   const [orderSuccess, setOrderSuccess] = useState<{
     id: string
     receiptId: string
@@ -463,18 +464,18 @@ const ShopCollections: React.FC = () => {
   }, [searchTerm, selectedCategory, minPrice, maxPrice])
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-20 sm:pb-6">
 
 
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">Shop Collections</h1>
-          <p className="text-gray-600">Browse and order from our available products</p>
+          <h1 className="text-xl sm:text-2xl font-bold">Shop Collections</h1>
+          <p className="text-sm sm:text-base text-gray-600">Browse and order from our available products</p>
         </div>
-        
-        {/* Cart Summary */}
-        <div className="flex items-center gap-4">
+
+        {/* Cart Summary - Desktop */}
+        <div className="hidden sm:flex items-center gap-4">
           <div className="text-sm text-gray-600">
             {summary?.totalAvailableProducts || 0} products available
           </div>
@@ -492,60 +493,66 @@ const ShopCollections: React.FC = () => {
             </DialogTrigger>
 
             {/* Cart Dialog Content */}
-            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto w-[95vw] sm:w-full">
               <DialogHeader>
-                <DialogTitle className="flex items-center justify-between">
-                  <span>Shopping Cart ({cartItemCount} items)</span>
-                  <span className="text-lg font-bold text-green-600">₦{cartTotal.toLocaleString()}</span>
+                <DialogTitle className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <span className="text-lg sm:text-xl">Shopping Cart ({cartItemCount} items)</span>
+                  <span className="text-xl sm:text-lg font-bold text-green-600">₦{cartTotal.toLocaleString()}</span>
                 </DialogTitle>
               </DialogHeader>
 
               <div className="space-y-6">
                 {/* Cart Items */}
-                <div className="space-y-4 max-h-60 overflow-y-auto">
+                <div className="space-y-3 max-h-60 sm:max-h-80 overflow-y-auto">
                   {cart.map((item) => (
-                    <div key={item.product.id} className="flex items-center gap-4 p-4 border rounded-lg">
-                      <OptimizedImage
-                        src={item.product.image}
-                        alt={item.product.name}
-                        className="w-16 h-16 object-cover rounded"
-                      />
+                    <div key={item.product.id} className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 p-3 sm:p-4 border rounded-lg">
+                      <div className="flex items-center gap-3 sm:gap-4">
+                        <OptimizedImage
+                          src={item.product.image}
+                          alt={item.product.name}
+                          className="w-12 h-12 sm:w-16 sm:h-16 object-cover rounded"
+                        />
 
-                      <div className="flex-1">
-                        <h4 className="font-semibold">{item.product.name}</h4>
-                        <p className="text-sm text-gray-600">{item.product.category.name}</p>
-                        <p className="text-lg font-bold text-green-600">₦{item.product.price.toLocaleString()}</p>
+                        <div className="flex-1">
+                          <h4 className="font-semibold text-sm sm:text-base">{item.product.name}</h4>
+                          <p className="text-xs sm:text-sm text-gray-600">{item.product.category.name}</p>
+                          <p className="text-sm sm:text-lg font-bold text-green-600">₦{item.product.price.toLocaleString()}</p>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => updateCartQuantity(item.product.id, item.quantity - 1)}
-                        >
-                          <Minus className="h-4 w-4" />
-                        </Button>
-                        <span className="w-12 text-center font-semibold">{item.quantity}</span>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => updateCartQuantity(item.product.id, item.quantity + 1)}
-                          disabled={item.quantity >= item.product.availableStock}
-                        >
-                          <Plus className="h-4 w-4" />
-                        </Button>
-                      </div>
+                      <div className="flex items-center justify-between sm:justify-end gap-4">
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => updateCartQuantity(item.product.id, item.quantity - 1)}
+                            className="h-8 w-8 p-0"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </Button>
+                          <span className="w-8 sm:w-12 text-center font-semibold text-sm">{item.quantity}</span>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => updateCartQuantity(item.product.id, item.quantity + 1)}
+                            disabled={item.quantity >= item.product.availableStock}
+                            className="h-8 w-8 p-0"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </Button>
+                        </div>
 
-                      <div className="text-right">
-                        <p className="font-bold">₦{(item.product.price * item.quantity).toLocaleString()}</p>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => removeFromCart(item.product.id)}
-                          className="text-red-600 hover:text-red-700"
-                        >
-                          <X className="h-4 w-4" />
-                        </Button>
+                        <div className="text-right">
+                          <p className="font-bold text-sm sm:text-base">₦{(item.product.price * item.quantity).toLocaleString()}</p>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => removeFromCart(item.product.id)}
+                            className="text-red-600 hover:text-red-700 mt-1"
+                          >
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -555,7 +562,7 @@ const ShopCollections: React.FC = () => {
                 <div className="space-y-4 border-t pt-6">
                   <h3 className="text-lg font-semibold">Customer Information</h3>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <Label htmlFor="customerName">Customer Name *</Label>
                       <Input
@@ -738,68 +745,87 @@ const ShopCollections: React.FC = () => {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 lg:gap-6">
           {products.map((product) => (
             <Card key={product.id} className="overflow-hidden hover:shadow-lg transition-shadow">
-              <div className="aspect-square relative bg-gray-100">
-                <OptimizedImage
-                  src={product.image}
-                  alt={product.name}
-                  className="w-full h-full object-cover"
-                />
+              <div className="aspect-square relative bg-gray-100 group">
+                {/* Clickable Image for Image Viewer */}
+                <div
+                  className="w-full h-full cursor-pointer relative"
+                  onClick={() => setViewingImage({ src: product.image || "/logo.png", alt: product.name })}
+                >
+                  <OptimizedImage
+                    src={product.image}
+                    alt={product.name}
+                    className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-20 transition-all duration-200 flex items-center justify-center">
+                    <Eye className="h-8 w-8 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </div>
+                </div>
+
+                {/* Product Details Dialog */}
                 <Dialog>
                   <DialogTrigger asChild>
                     <Button
                       variant="secondary"
                       size="sm"
-                      className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity"
+                      className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-white/90 hover:bg-white"
                     >
                       <Eye className="h-4 w-4" />
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="max-w-4xl">
+                  <DialogContent className="max-w-4xl w-[95vw] sm:w-full max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
-                      <DialogTitle className="text-xl">{product.name}</DialogTitle>
+                      <DialogTitle className="text-lg sm:text-xl">{product.name}</DialogTitle>
                     </DialogHeader>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
                       <div className="space-y-4">
-                        <OptimizedImage
-                          src={product.image}
-                          alt={product.name}
-                          className="w-full aspect-square object-cover rounded-lg"
-                        />
+                        <div
+                          className="cursor-pointer relative group"
+                          onClick={() => setViewingImage({ src: product.image || "/logo.png", alt: product.name })}
+                        >
+                          <OptimizedImage
+                            src={product.image}
+                            alt={product.name}
+                            className="w-full aspect-square object-cover rounded-lg transition-transform group-hover:scale-105"
+                          />
+                          <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-20 transition-all duration-200 flex items-center justify-center rounded-lg">
+                            <Eye className="h-8 w-8 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
+                          </div>
+                        </div>
                       </div>
-                      <div className="space-y-4">
+                      <div className="space-y-3 sm:space-y-4">
                         <div>
                           <Badge variant="outline" className="mb-2">
                             {product.category.name}
                           </Badge>
-                          <h3 className="text-2xl font-bold">{product.name}</h3>
+                          <h3 className="text-xl sm:text-2xl font-bold">{product.name}</h3>
                         </div>
-                        <div className="text-3xl font-bold text-green-600">₦{product.price.toLocaleString()}</div>
+                        <div className="text-2xl sm:text-3xl font-bold text-green-600">₦{product.price.toLocaleString()}</div>
 
                         <div className="space-y-2">
-                          <h4 className="font-semibold">Stock Information:</h4>
-                          <div className="grid grid-cols-2 gap-4">
-                            <div className="bg-blue-50 p-3 rounded-lg">
-                              <div className="text-sm text-blue-600 font-medium">Total Stock</div>
-                              <div className="text-xl font-bold text-blue-800">{product.totalStock}</div>
+                          <h4 className="font-semibold text-sm sm:text-base">Stock Information:</h4>
+                          <div className="grid grid-cols-2 gap-2 sm:gap-4">
+                            <div className="bg-blue-50 p-2 sm:p-3 rounded-lg">
+                              <div className="text-xs sm:text-sm text-blue-600 font-medium">Total Stock</div>
+                              <div className="text-lg sm:text-xl font-bold text-blue-800">{product.totalStock}</div>
                             </div>
-                            <div className="bg-green-50 p-3 rounded-lg">
-                              <div className="text-sm text-green-600 font-medium">Available</div>
-                              <div className="text-xl font-bold text-green-800">{product.availableStock}</div>
+                            <div className="bg-green-50 p-2 sm:p-3 rounded-lg">
+                              <div className="text-xs sm:text-sm text-green-600 font-medium">Available</div>
+                              <div className="text-lg sm:text-xl font-bold text-green-800">{product.availableStock}</div>
                             </div>
                           </div>
                         </div>
 
                         <div className="space-y-2">
-                          <h4 className="font-semibold">Description:</h4>
-                          <p className="text-gray-600">{product.description}</p>
+                          <h4 className="font-semibold text-sm sm:text-base">Description:</h4>
+                          <p className="text-gray-600 text-sm sm:text-base">{product.description}</p>
                         </div>
 
                         <div className="space-y-2">
-                          <h4 className="font-semibold">Warehouse:</h4>
-                          <p className="text-gray-600">{product.warehouse.name} - {product.warehouse.location}</p>
+                          <h4 className="font-semibold text-sm sm:text-base">Warehouse:</h4>
+                          <p className="text-gray-600 text-sm sm:text-base">{product.warehouse.name} - {product.warehouse.location}</p>
                         </div>
 
                         <Button
@@ -816,23 +842,23 @@ const ShopCollections: React.FC = () => {
                   </DialogContent>
                 </Dialog>
               </div>
-              <CardContent className="p-4">
-                <div className="space-y-2">
-                  <div className="flex justify-between items-start">
-                    <h3 className="font-semibold text-sm line-clamp-2">{product.name}</h3>
-                    <Badge variant="outline" className="text-xs ml-2">
+              <CardContent className="p-2 sm:p-4">
+                <div className="space-y-1 sm:space-y-2">
+                  <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-1">
+                    <h3 className="font-semibold text-xs sm:text-sm line-clamp-2">{product.name}</h3>
+                    <Badge variant="outline" className="text-xs self-start sm:ml-2">
                       {product.category.name}
                     </Badge>
                   </div>
-                  <div className="text-lg font-bold text-green-600">₦{product.price.toLocaleString()}</div>
+                  <div className="text-sm sm:text-lg font-bold text-green-600">₦{product.price.toLocaleString()}</div>
 
                   <div className="flex justify-between text-xs text-gray-600">
-                    <span>Stock: {product.totalStock}</span>
+                    <span className="hidden sm:inline">Stock: {product.totalStock}</span>
                     <span className={`font-medium ${
                       product.availableStock === 0 ? 'text-red-600' :
                       product.availableStock <= 5 ? 'text-orange-600' : 'text-green-600'
                     }`}>
-                      Available: {product.availableStock}
+                      {product.availableStock > 0 ? `${product.availableStock} left` : 'Out of stock'}
                     </span>
                   </div>
 
@@ -848,12 +874,13 @@ const ShopCollections: React.FC = () => {
 
                   <Button
                     onClick={() => addToCart(product)}
-                    className="w-full"
+                    className="w-full text-xs sm:text-sm"
                     size="sm"
                     disabled={product.availableStock === 0}
                   >
-                    <ShoppingCart className="h-4 w-4 mr-2" />
-                    {product.availableStock === 0 ? 'Out of Stock' : 'Add to Cart'}
+                    <ShoppingCart className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2" />
+                    <span className="hidden sm:inline">{product.availableStock === 0 ? 'Out of Stock' : 'Add to Cart'}</span>
+                    <span className="sm:hidden">{product.availableStock === 0 ? 'Out' : 'Add'}</span>
                   </Button>
                 </div>
               </CardContent>
@@ -981,6 +1008,66 @@ const ShopCollections: React.FC = () => {
           </CardContent>
         </Card>
       )}
+
+      {/* Mobile Sticky Cart Button */}
+      <div className="fixed bottom-4 right-4 z-50 sm:hidden">
+        <Dialog open={showOrderForm} onOpenChange={setShowOrderForm}>
+          <DialogTrigger asChild>
+            <Button
+              className="relative bg-blue-600 hover:bg-blue-700 shadow-lg rounded-full w-16 h-16 p-0"
+              disabled={cart.length === 0}
+            >
+              <ShoppingCart className="h-6 w-6" />
+              {cartItemCount > 0 && (
+                <Badge variant="destructive" className="absolute -top-2 -right-2 h-6 w-6 rounded-full p-0 flex items-center justify-center text-xs font-bold">
+                  {cartItemCount}
+                </Badge>
+              )}
+            </Button>
+          </DialogTrigger>
+        </Dialog>
+      </div>
+
+      {/* Mobile Cart Summary Bar */}
+      <div className="fixed bottom-0 left-0 right-0 bg-white border-t shadow-lg p-4 sm:hidden">
+        <div className="flex items-center justify-between">
+          <div className="text-sm text-gray-600">
+            {summary?.totalAvailableProducts || 0} products available
+          </div>
+          <div className="text-lg font-bold text-green-600">
+            Total: ₦{cartTotal.toLocaleString()}
+          </div>
+        </div>
+      </div>
+
+      {/* Image Viewer Dialog */}
+      <Dialog open={!!viewingImage} onOpenChange={() => setViewingImage(null)}>
+        <DialogContent className="max-w-6xl w-[95vw] sm:w-full max-h-[95vh] p-2 sm:p-6">
+          <DialogHeader>
+            <DialogTitle className="text-lg sm:text-xl text-center">
+              {viewingImage?.alt || "Product Image"}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="flex items-center justify-center p-2 sm:p-4">
+            {viewingImage && (
+              <OptimizedImage
+                src={viewingImage.src}
+                alt={viewingImage.alt}
+                className="max-w-full max-h-[80vh] object-contain rounded-lg shadow-lg"
+              />
+            )}
+          </div>
+          <div className="flex justify-center mt-4">
+            <Button
+              onClick={() => setViewingImage(null)}
+              variant="outline"
+              className="px-6"
+            >
+              Close
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

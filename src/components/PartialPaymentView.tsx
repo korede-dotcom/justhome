@@ -252,7 +252,7 @@ const PartialPaymentView = ({ orders, currentUser, onUpdateOrder }: PartialPayme
                             </div>
                             <div className="text-sm text-gray-500 flex items-center gap-1">
                               <User className="h-3 w-3" />
-                              {order.attendee?.fullName}
+                              {order.attendee?.fullName || "Online"}
                             </div>
                           </div>
                         </TableCell>

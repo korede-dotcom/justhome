@@ -868,7 +868,7 @@ const ReceiptGenerator = ({ order, trigger, title = "Generate Receipt", currentU
             <div className="grid grid-cols-2 gap-4 text-sm">
               <div>
                 <span className="text-gray-600">Attendee:</span>
-                <p className="font-medium">{order.attendee?.fullName}</p>
+                <p className="font-medium">{order.attendee?.fullName || "Online"}</p>
               </div>
               {order?.receptionist && (
                 <div>

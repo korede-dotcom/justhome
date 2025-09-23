@@ -223,7 +223,7 @@ const OrderWorkflow = ({ order }: OrderWorkflowProps) => {
             </div>
             <div>
               <p className="text-gray-600">Attendee</p>
-              <p className="font-medium">{order.attendee.fullName}</p>
+              <p className="font-medium">{order.attendee?.fullName || "Online"}</p>
             </div>
             <div>
               <p className="text-gray-600">Created</p>
