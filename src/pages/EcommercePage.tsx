@@ -327,11 +327,12 @@ const EcommercePage = () => {
                     >
                       <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/20">
                         <img
-                          src={product.image || "/placeholder.svg?height=200&width=200"}
+                          src={product.image || "/logo.png"}
                           alt={product.name}
                           className="w-full h-32 object-cover rounded-lg mb-3"
                           onError={(e) => {
-                            e.currentTarget.src = "/placeholder.svg?height=200&width=200"
+                            e.currentTarget.onerror = null
+                            e.currentTarget.src = "/logo.png"
                           }}
                         />
                         <h3 className="font-semibold text-sm mb-1">{product.name}</h3>
@@ -571,11 +572,12 @@ const EcommercePage = () => {
                 <Card key={product.id} className="group hover:shadow-xl transition-all duration-300 overflow-hidden">
                   <div className="relative">
                     <img
-                      src={product.image || "/placeholder.svg?height=250&width=300"}
+                      src={product.image || "/logo.png"}
                       alt={product.name}
                       className="w-full h-48 object-cover group-hover:scale-105 transition-transform duration-300"
                       onError={(e) => {
-                        e.currentTarget.src = "/placeholder.svg?height=250&width=300"
+                        e.currentTarget.onerror = null
+                        e.currentTarget.src = "/logo.png"
                       }}
                     />
 

@@ -108,11 +108,12 @@ const ProductImageUpload = ({ productId, productName, currentImage, onImageUpdat
                 <Label className="text-sm font-medium">Current Image:</Label>
                 <div className="relative">
                   <img
-                    src={imageUrl || "/placeholder.svg"}
+                    src={imageUrl || "/logo.png"}
                     alt={productName}
                     className="w-full h-32 object-cover rounded-lg border"
                     onError={(e) => {
-                      e.currentTarget.src = "/placeholder.svg?height=128&width=200"
+                      e.currentTarget.onerror = null
+                      e.currentTarget.src = "/logo.png"
                     }}
                   />
                   <Button variant="destructive" size="sm" className="absolute top-2 right-2" onClick={removeImage}>

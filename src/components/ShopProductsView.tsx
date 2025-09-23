@@ -282,11 +282,12 @@ const ShopProductsView = ({ shops, currentUser }: ShopProductsViewProps) => {
                         <TableCell>
                           <div className="flex items-center gap-3">
                             <img
-                              src={item.product.image || "/placeholder.svg?height=40&width=40"}
+                              src={item.product.image || "/logo.png"}
                               alt={item.product.name}
                               className="w-10 h-10 object-cover rounded"
                               onError={(e) => {
-                                e.currentTarget.src = "/placeholder.svg?height=40&width=40"
+                                e.currentTarget.onerror = null
+                                e.currentTarget.src = "/logo.png"
                               }}
                             />
                             <div>

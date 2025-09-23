@@ -26,6 +26,7 @@ import {
 import { toast } from "sonner"
 import { api, getAuthHeaders } from "@/lib/api"
 import ReceiptGenerator from "./ReceiptGenerator"
+import OptimizedImage from "./ui/OptimizedImage"
 
 // Types based on the API response
 interface Category {
@@ -504,14 +505,10 @@ const ShopCollections: React.FC = () => {
                 <div className="space-y-4 max-h-60 overflow-y-auto">
                   {cart.map((item) => (
                     <div key={item.product.id} className="flex items-center gap-4 p-4 border rounded-lg">
-                      <img
-                        src={item.product.image || "/logo.png"}
+                      <OptimizedImage
+                        src={item.product.image}
                         alt={item.product.name}
                         className="w-16 h-16 object-cover rounded"
-                        onError={(e) => {
-                          e.currentTarget.onerror = null
-                          e.currentTarget.src = "/logo.png"
-                        }}
                       />
 
                       <div className="flex-1">
@@ -745,14 +742,10 @@ const ShopCollections: React.FC = () => {
           {products.map((product) => (
             <Card key={product.id} className="overflow-hidden hover:shadow-lg transition-shadow">
               <div className="aspect-square relative bg-gray-100">
-                <img
-                  src={product.image || "/logo.png"}
+                <OptimizedImage
+                  src={product.image}
                   alt={product.name}
                   className="w-full h-full object-cover"
-                  onError={(e) => {
-                    e.currentTarget.onerror = null
-                    e.currentTarget.src = "/logo.png"
-                  }}
                 />
                 <Dialog>
                   <DialogTrigger asChild>
@@ -770,14 +763,10 @@ const ShopCollections: React.FC = () => {
                     </DialogHeader>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       <div className="space-y-4">
-                        <img
-                          src={product.image || "/logo.png"}
+                        <OptimizedImage
+                          src={product.image}
                           alt={product.name}
                           className="w-full aspect-square object-cover rounded-lg"
-                          onError={(e) => {
-                            e.currentTarget.onerror = null
-                            e.currentTarget.src = "/logo.png"
-                          }}
                         />
                       </div>
                       <div className="space-y-4">

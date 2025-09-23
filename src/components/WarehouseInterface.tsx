@@ -851,11 +851,12 @@ const WarehouseInterface = ({ orders, onUpdateOrder, onPendingChange, currentUse
                 <Card key={product.id} className="border-2 border-gray-200 overflow-hidden">
                   <div className="aspect-video relative bg-gray-100">
                     <img
-                      src={product.image || "/placeholder.svg?height=200&width=300"}
+                      src={product.image || "/logo.png"}
                       alt={product.name}
                       className="w-full h-full object-cover"
                       onError={(e) => {
-                        e.currentTarget.src = "/placeholder.svg?height=200&width=300"
+                        e.currentTarget.onerror = null
+                        e.currentTarget.src = "/logo.png"
                       }}
                     />
                   </div>

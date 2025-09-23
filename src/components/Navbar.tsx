@@ -131,7 +131,15 @@ const Navbar = ({ currentUser, currentRole, onRoleChange }: NavbarProps) => {
         <div className="flex justify-between items-center h-16 overflow-hidden">
           {/* Logo and Brand */}
           <div className="flex items-center space-x-4">
-            <img src={logo || "/placeholder.svg"} alt="Logo" className="h-10 w-12" />
+            <img
+              src={logo || "/logo.png"}
+              alt="Logo"
+              className="h-10 w-12"
+              onError={(e) => {
+                e.currentTarget.onerror = null
+                e.currentTarget.src = "/logo.png"
+              }}
+            />
             <div className="hidden md:block">
               <h1 className="text-xl font-bold text-foreground">Just Homes</h1>
               <p className="text-xs text-muted-foreground">Interior Designs</p>
