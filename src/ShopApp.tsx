@@ -1,0 +1,34 @@
+import React from 'react'
+import { Routes, Route, Navigate } from 'react-router-dom'
+import { Toaster } from 'sonner'
+import ShopCollectionsPage from './pages/ShopCollectionsPage'
+
+// Shop-only application for buy.justhomeinterior.com
+const ShopApp: React.FC = () => {
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <Routes>
+        {/* Default route redirects to shop */}
+        <Route path="/" element={<Navigate to="/shop" replace />} />
+        
+        {/* Shop route */}
+        <Route path="/shop" element={<ShopCollectionsPage />} />
+        
+        {/* Catch all other routes and redirect to shop */}
+        <Route path="*" element={<Navigate to="/shop" replace />} />
+      </Routes>
+      
+      {/* Toast notifications */}
+      <Toaster 
+        position="top-right" 
+        richColors 
+        closeButton
+        toastOptions={{
+          duration: 4000,
+        }}
+      />
+    </div>
+  )
+}
+
+export default ShopApp

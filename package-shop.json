@@ -1,0 +1,11 @@
+{
+  "name": "justhome-shop",
+  "version": "1.0.0",
+  "description": "Just Homes Interiors - Shop Application",
+  "scripts": {
+    "shop:dev": "vite --config vite.config.shop.ts",
+    "shop:build": "vite build --config vite.config.shop.ts",
+    "shop:preview": "vite preview --config vite.config.shop.ts",
+    "shop:deploy": "npm run shop:build && echo 'Shop build complete. Deploy dist-shop/ to buy.justhomeinterior.com'"
+  }
+}
